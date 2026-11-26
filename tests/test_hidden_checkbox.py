@@ -420,7 +420,8 @@ class HiddenCheckboxToggleTests(unittest.TestCase):
         owner.current_preview_path = None
         owner.preview_tabs = []
 
-        with mock.patch.object(filelist, "_remove_tree_item_for_path"), \
+        with mock.patch.object(filelist.shell_transfer, "delete", return_value=True) as native_delete, \
+             mock.patch.object(filelist, "_remove_tree_item_for_path"), \
              mock.patch.object(filelist, "_unique_preserving_order", return_value=["C:/Temp/Deleted file.txt"]), \
              mock.patch.object(filelist, "_refresh_after_fs_change", wraps=filelist._refresh_after_fs_change) as mock_refresh, \
              mock.patch.object(filelist, "wx") as fake_wx, \
@@ -430,6 +431,7 @@ class HiddenCheckboxToggleTests(unittest.TestCase):
             fake_wx.ID_YES = wx.ID_YES
             fake_wx.NO_DEFAULT = wx.NO_DEFAULT
             fake_wx.ICON_WARNING = wx.ICON_WARNING
+            fake_os.name = "nt"
             fake_os.path.exists.return_value = True
             fake_os.path.normpath.side_effect = os.path.normpath
             fake_os.path.normcase.side_effect = os.path.normcase
@@ -440,6 +442,7 @@ class HiddenCheckboxToggleTests(unittest.TestCase):
             filelist.delete_paths(owner, ["C:/Temp/Deleted file.txt"], permanent=True)
 
         owner.load_folder.assert_called_once_with("shell:RecycleBinFolder")
+        native_delete.assert_called_once_with(owner, "C:/Temp/Deleted file.txt", permanent=True)
         mock_refresh.assert_called_once()
 
     def test_standard_shortcut_activation_opens_recycle_bin_virtual_folder(self):

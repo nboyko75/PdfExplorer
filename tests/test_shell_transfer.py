@@ -73,9 +73,64 @@ class ShellTransferTests(unittest.TestCase):
         self.operation.PerformOperations.assert_not_called()
         self.uninitialize.assert_called_once()
 
+    def test_recycle_uses_elevation_and_warns_before_permanent_fallback(self):
+        self.assertTrue(shell_transfer.delete(SimpleNamespace(GetHandle=lambda: 123), self.source))
+        self.operation.SetOwnerWindow.assert_called_once_with(123)
+        self.operation.DeleteItem.assert_called_once_with(self.source, None)
+        flags = self.operation.SetOperationFlags.call_args.args[0]
+        self.assertTrue(flags & self.flags.FOFX_SHOWELEVATIONPROMPT)
+        self.assertTrue(flags & self.flags.FOF_ALLOWUNDO)
+        self.assertTrue(flags & 0x00080000)  # FOFX_RECYCLEONDELETE
+        self.assertTrue(flags & self.flags.FOF_WANTNUKEWARNING)
+        self.assertFalse(flags & self.flags.FOF_NOERRORUI)
+        self.uninitialize.assert_called_once()
+
+    def test_permanent_delete_does_not_recycle(self):
+        self.assertTrue(shell_transfer.delete(None, self.source, permanent=True))
+        self.operation.DeleteItem.assert_called_once_with(self.source, None)
+        flags = self.operation.SetOperationFlags.call_args.args[0]
+        self.assertTrue(flags & self.flags.FOFX_SHOWELEVATIONPROMPT)
+        self.assertFalse(flags & (self.flags.FOF_ALLOWUNDO | 0x00080000))
+        self.assertFalse(flags & self.flags.FOF_NOERRORUI)
+
+    def test_delete_cancellation_and_failure_release_com(self):
+        for error in (None, -2147023673, -2147024891):
+            with self.subTest(error=error):
+                self.uninitialize.reset_mock()
+                self.operation.GetAnyOperationsAborted.return_value = True
+                self.operation.PerformOperations.side_effect = (
+                    self.pythoncom.com_error(error, "Stopped", None, None) if error else None)
+                if error == -2147024891:
+                    with self.assertRaises(self.pythoncom.com_error):
+                        shell_transfer.delete(None, self.source)
+                else:
+                    self.assertFalse(shell_transfer.delete(None, self.source))
+                self.uninitialize.assert_called_once()
+
+    def test_delete_setup_failure_releases_com(self):
+        self.item.side_effect = OSError("missing")
+        with self.assertRaises(OSError):
+            shell_transfer.delete(None, self.source)
+        self.operation.PerformOperations.assert_not_called()
+        self.uninitialize.assert_called_once()
+
 
 @unittest.skipUnless(os.name == "nt", "Windows Shell integration")
 class RealShellTransferTests(unittest.TestCase):
+    def test_permanent_delete_of_temporary_file_and_folder(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            for directory in (False, True):
+                item = root / ("folder" if directory else "file.txt")
+                if directory:
+                    item.mkdir()
+                    (item / "nested.txt").write_text("temporary data")
+                else:
+                    item.write_text("temporary data")
+                self.assertEqual(item.resolve().parent, root)
+                self.assertTrue(shell_transfer.delete(None, str(item), permanent=True))
+                self.assertFalse(item.exists())
+
     def test_file_and_folder_replacements_preserve_copy_move_semantics(self):
         # Only temporary, writable locations: this test never requests elevation.
         for move in (False, True):

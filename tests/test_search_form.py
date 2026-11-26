@@ -1266,7 +1266,8 @@ class SearchFilesTests(unittest.TestCase):
 
         owner = FakeOwner()
 
-        with mock.patch.object(filelist, "_remove_tree_item_for_path"), \
+        with mock.patch.object(filelist.shell_transfer, "delete", return_value=True), \
+             mock.patch.object(filelist, "_remove_tree_item_for_path"), \
              mock.patch.object(filelist, "_refresh_after_fs_change") as mocked_refresh, \
              mock.patch.object(filelist, "_unique_preserving_order", return_value=[file_path]), \
              mock.patch.object(filelist, "wx") as mock_wx:
@@ -1298,14 +1299,14 @@ class SearchFilesTests(unittest.TestCase):
         with mock.patch.object(filelist, "_remove_tree_item_for_path"), \
              mock.patch.object(filelist, "_refresh_after_fs_change"), \
              mock.patch.object(filelist, "_unique_preserving_order", return_value=[file_path]), \
-             mock.patch.object(filelist, "move_to_recycle_bin") as mocked_recycle, \
+             mock.patch.object(filelist.shell_transfer, "delete", return_value=True) as mocked_recycle, \
              mock.patch.object(filelist, "wx") as mock_wx:
             mock_wx.ID_YES = wx.ID_YES
             mock_wx.MessageDialog.return_value.ShowModal.return_value = wx.ID_YES
             mock_wx.MessageDialog.return_value.Destroy.return_value = None
             filelist.delete_paths(owner, [file_path])
 
-        mocked_recycle.assert_called_once_with([file_path])
+        mocked_recycle.assert_called_once_with(owner, file_path, permanent=False)
         shutil.rmtree(temp_dir, ignore_errors=True)
 
     def test_delete_paths_requires_confirmation_before_recycle_or_permanent_delete(self):
@@ -1328,7 +1329,7 @@ class SearchFilesTests(unittest.TestCase):
         with mock.patch.object(filelist, "_remove_tree_item_for_path"), \
              mock.patch.object(filelist, "_refresh_after_fs_change"), \
              mock.patch.object(filelist, "_unique_preserving_order", return_value=[file_path]), \
-             mock.patch.object(filelist, "move_to_recycle_bin") as mocked_recycle, \
+             mock.patch.object(filelist.shell_transfer, "delete", return_value=True) as mocked_delete, \
              mock.patch.object(filelist, "wx") as mock_wx:
             mock_wx.ID_YES = wx.ID_YES
             mock_wx.MessageDialog.return_value.ShowModal.return_value = wx.ID_YES
@@ -1338,7 +1339,11 @@ class SearchFilesTests(unittest.TestCase):
             filelist.delete_paths(owner, [file_path], permanent=True)
 
         self.assertEqual(mock_wx.MessageDialog.call_count, 2)
-        self.assertEqual(mocked_recycle.call_count, 1)
+        self.assertEqual(mocked_delete.call_count, 2)
+        mocked_delete.assert_has_calls([
+            mock.call(owner, file_path, permanent=False),
+            mock.call(owner, file_path, permanent=True),
+        ])
         self.assertIn("child.txt", mock_wx.MessageDialog.call_args_list[0].args[1])
         self.assertNotIn(temp_dir, mock_wx.MessageDialog.call_args_list[0].args[1])
         shutil.rmtree(temp_dir, ignore_errors=True)

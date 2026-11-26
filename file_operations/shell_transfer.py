@@ -1,5 +1,50 @@
-"""Windows copy/move operations with native progress, errors and UAC prompts."""
+"""Windows file operations with native progress, errors and UAC prompts."""
 import os
+
+
+def _perform_operations(operation):
+    import pythoncom
+
+    try:
+        operation.PerformOperations()
+    except pythoncom.com_error as exc:
+        aborted = operation.GetAnyOperationsAborted()
+        if aborted and (exc.hresult & 0xffffffff) in (
+                0x800704C7, 0x80004004, 0x80270000):
+            return False
+        raise
+    return not operation.GetAnyOperationsAborted()
+
+
+def delete(owner, path, permanent=False):
+    """Delete a confirmed item, returning False if Windows cancels or skips it."""
+    import pythoncom
+    from win32com.shell import shell, shellcon
+
+    operation = item = None
+    pythoncom.CoInitialize()
+    try:
+        operation = pythoncom.CoCreateInstance(
+            shell.CLSID_FileOperation, None, pythoncom.CLSCTX_INPROC_SERVER,
+            shell.IID_IFileOperation)
+        get_handle = getattr(owner, "GetHandle", None)
+        if callable(get_handle):
+            operation.SetOwnerWindow(get_handle())
+        flags = (shellcon.FOF_NOCONFIRMATION | shellcon.FOF_NO_CONNECTED_ELEMENTS
+                 | shellcon.FOFX_SHOWELEVATIONPROMPT)
+        if not permanent:
+            # FOFX_RECYCLEONDELETE is absent from older pywin32 constants.
+            flags |= (shellcon.FOF_ALLOWUNDO | 0x00080000
+                      | shellcon.FOF_WANTNUKEWARNING)
+        # Keep native errors and elevation enabled. WANTNUKEWARNING ensures a
+        # recycle request cannot silently become a permanent deletion.
+        operation.SetOperationFlags(flags)
+        item = shell.SHCreateItemFromParsingName(os.path.abspath(path), None, shell.IID_IShellItem)
+        operation.DeleteItem(item, None)
+        return _perform_operations(operation)
+    finally:
+        operation = item = None
+        pythoncom.CoUninitialize()
 
 
 def transfer(owner, source, destination, move=False, overwrite=False):
@@ -41,15 +86,7 @@ def transfer(owner, source, destination, move=False, overwrite=False):
             operation.DeleteItem(existing_item, None)
         method = operation.MoveItem if move else operation.CopyItem
         method(source_item, folder_item, os.path.basename(destination), None)
-        try:
-            operation.PerformOperations()
-        except pythoncom.com_error as exc:
-            aborted = operation.GetAnyOperationsAborted()
-            if aborted and (exc.hresult & 0xffffffff) in (
-                    0x800704C7, 0x80004004, 0x80270000):
-                return False
-            raise
-        return not operation.GetAnyOperationsAborted()
+        return _perform_operations(operation)
     finally:
         method = operation = source_item = folder_item = existing_item = None
         pythoncom.CoUninitialize()

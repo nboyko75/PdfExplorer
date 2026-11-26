@@ -7,6 +7,7 @@ import wx
 from file_operations.recycle_bin import RECYCLE_BIN_PATH, restore_recycle_bin_items, clear_recycle_bin
 
 from common.system import move_to_recycle_bin
+from file_operations import shell_transfer
 
 if not hasattr(wx, "DATADOBJECT_PREFERRED"):
     wx.DATADOBJECT_PREFERRED = 0
@@ -1258,25 +1259,24 @@ def delete_paths(owner, paths, permanent=False):
     try:
         for path in unique_paths:
             try:
+                parent_dir = os.path.dirname(path)
+                if parent_dir not in affected_dirs:
+                    affected_dirs.append(parent_dir)
                 if is_pdf_file(path):
                     discard_pdf_changes(path)
 
-                if not permanent and move_to_recycle_bin([path]):
-                    _remove_tree_item_for_path(owner, path)
-                elif permanent:
-                    if os.path.isdir(path):
-                        shutil.rmtree(path)
-                    else:
-                        os.remove(path)
-                    _remove_tree_item_for_path(owner, path)
+                if os.name == "nt":
+                    if not shell_transfer.delete(owner, path, permanent=permanent):
+                        break
+                elif not permanent:
+                    if not move_to_recycle_bin([path]):
+                        break
                 elif os.path.isdir(path):
                     shutil.rmtree(path)
-                    _remove_tree_item_for_path(owner, path)
                 else:
                     os.remove(path)
-                    _remove_tree_item_for_path(owner, path)
+                _remove_tree_item_for_path(owner, path)
 
-                affected_dirs.append(os.path.dirname(path))
                 current_preview_path = getattr(owner, "current_preview_path", None)
                 if current_preview_path and os.path.normcase(os.path.normpath(current_preview_path)) == os.path.normcase(os.path.normpath(path)):
                     removed_current_preview = True
