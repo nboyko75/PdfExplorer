@@ -674,6 +674,24 @@ def _set_printer_duplex(printer_name, duplex):
         win32print.ClosePrinter(handle)
 
 
+def _get_pdf_print_orientation(page):
+    # rect reflects both the visible crop box and /Rotate, like get_pixmap().
+    return (win32con.DMORIENT_LANDSCAPE if page.rect.width > page.rect.height
+            else win32con.DMORIENT_PORTRAIT)
+
+
+def _set_print_orientation(handle, printer_name, devmode, orientation):
+    devmode.Orientation = orientation
+    devmode.Fields |= win32con.DM_ORIENTATION
+    result = win32print.DocumentProperties(
+        0, handle, printer_name, devmode, devmode,
+        win32con.DM_IN_BUFFER | win32con.DM_OUT_BUFFER,
+    )
+    if (result != win32con.IDOK or devmode.Orientation != orientation
+            or not devmode.Fields & win32con.DM_ORIENTATION):
+        raise RuntimeError(tr("print_parameters_error"))
+
+
 def _print_pdf_document(document_path, printer_name, copies=1, page_setup=None):
     """Render pages into a Windows print job without an external PDF viewer."""
     from PIL import Image, ImageWin
@@ -683,6 +701,8 @@ def _print_pdf_document(document_path, printer_name, copies=1, page_setup=None):
 
     with fitz.open(document_path) as document:
         handle = win32print.OpenPrinter(printer_name)
+        dc = None
+        started = False
         try:
             devmode = _get_printer_devmode(handle)
             if devmode is None:
@@ -691,24 +711,17 @@ def _print_pdf_document(document_path, printer_name, copies=1, page_setup=None):
             devmode.Copies = 1
             devmode.Fields |= win32con.DM_COPIES
             if page_setup is not None:
-                devmode.Orientation = page_setup["orientation"]
+                orientation = page_setup["orientation"]
                 devmode.PaperSize = page_setup["paper_size"]
                 # A saved custom paper length/width must not override Excel's size.
                 devmode.Fields &= ~(win32con.DM_PAPERLENGTH | win32con.DM_PAPERWIDTH)
-                devmode.Fields |= win32con.DM_ORIENTATION | win32con.DM_PAPERSIZE
-                result = win32print.DocumentProperties(
-                    0, handle, printer_name, devmode, devmode,
-                    win32con.DM_IN_BUFFER | win32con.DM_OUT_BUFFER,
-                )
-                if (result != win32con.IDOK or devmode.Orientation != page_setup["orientation"]
-                        or devmode.PaperSize != page_setup["paper_size"]):
-                    raise RuntimeError(tr("print_parameters_error"))
+                devmode.Fields |= win32con.DM_PAPERSIZE
+            else:
+                orientation = _get_pdf_print_orientation(document[0])
+            _set_print_orientation(handle, printer_name, devmode, orientation)
+            if page_setup is not None and devmode.PaperSize != page_setup["paper_size"]:
+                raise RuntimeError(tr("print_parameters_error"))
             dc = win32gui.CreateDC("WINSPOOL", printer_name, devmode)
-        finally:
-            win32print.ClosePrinter(handle)
-
-        started = False
-        try:
             width = win32print.GetDeviceCaps(dc, win32con.HORZRES)
             height = win32print.GetDeviceCaps(dc, win32con.VERTRES)
             dpi_x = win32print.GetDeviceCaps(dc, win32con.LOGPIXELSX)
@@ -719,6 +732,19 @@ def _print_pdf_document(document_path, printer_name, copies=1, page_setup=None):
             started = True
             for _ in range(max(1, int(copies))):
                 for page in document:
+                    page_orientation = (page_setup["orientation"] if page_setup is not None
+                                        else _get_pdf_print_orientation(page))
+                    if page_orientation != orientation:
+                        _set_print_orientation(handle, printer_name, devmode, page_orientation)
+                        # Reset only between pages, retaining the same collated job.
+                        dc = win32gui.ResetDC(dc, devmode)
+                        orientation = page_orientation
+                        width = win32print.GetDeviceCaps(dc, win32con.HORZRES)
+                        height = win32print.GetDeviceCaps(dc, win32con.VERTRES)
+                        dpi_x = win32print.GetDeviceCaps(dc, win32con.LOGPIXELSX)
+                        dpi_y = win32print.GetDeviceCaps(dc, win32con.LOGPIXELSY)
+                        if min(width, height, dpi_x, dpi_y) <= 0:
+                            raise RuntimeError(tr("print_parameters_error"))
                     scale = min(1.0, width * 72 / (page.rect.width * dpi_x),
                                 height * 72 / (page.rect.height * dpi_y))
                     target_width = max(1, round(page.rect.width * dpi_x / 72 * scale))
@@ -751,7 +777,11 @@ def _print_pdf_document(document_path, printer_name, copies=1, page_setup=None):
                     pass  # Preserve the original submission/rendering error.
             raise
         finally:
-            win32gui.DeleteDC(dc)
+            try:
+                if dc is not None:
+                    win32gui.DeleteDC(dc)
+            finally:
+                win32print.ClosePrinter(handle)
 
 
 def _print_with_selected_printer(document_path, printer_name, copies=1, page_numbers=None, duplex=None,

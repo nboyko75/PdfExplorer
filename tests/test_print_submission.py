@@ -22,9 +22,10 @@ class PrintSubmissionTests(unittest.TestCase):
                 page.draw_rect(page.rect, color=color, fill=color)
             document.save(self.path)
         self.printer = Mock()
-        self.mode = SimpleNamespace(Copies=7, Fields=0)
+        self.mode = SimpleNamespace(Copies=7, Fields=0, Orientation=2, PaperSize=9, Duplex=1)
         self.printer.GetPrinter.return_value = {"pDevMode": self.mode}
         constants = print_form.win32con
+        self.printer.DocumentProperties.return_value = constants.IDOK
         self.printer.GetDeviceCaps.side_effect = lambda dc, cap: {
             constants.HORZRES: 600, constants.VERTRES: 900,
             constants.LOGPIXELSX: 300, constants.LOGPIXELSY: 300,
@@ -49,6 +50,8 @@ class PrintSubmissionTests(unittest.TestCase):
         self.assertEqual(result, "Selected printer")
         self.gui.CreateDC.assert_called_once_with("WINSPOOL", "Selected printer", self.mode)
         self.assertEqual(self.mode.Copies, 1)
+        self.assertEqual(self.mode.Orientation, print_form.win32con.DMORIENT_PORTRAIT)
+        self.gui.ResetDC.assert_not_called()
         self.assertEqual(self.colors, [(255, 0, 0), (0, 0, 255)] * 2)
         self.printer.StartDoc.assert_called_once_with(123, ("document.pdf", None, None, 0))
         self.assertEqual(self.printer.StartPage.call_count, 4)
@@ -60,6 +63,110 @@ class PrintSubmissionTests(unittest.TestCase):
         self.printer.SetDefaultPrinter.assert_not_called()
         self.printer.SetPrinter.assert_not_called()
         self.shell.assert_not_called()
+
+    def create_orientation_pdf(self, pages):
+        with fitz.open() as document:
+            for width, height, rotation, crop in pages:
+                page = document.new_page(width=width, height=height)
+                if crop is not None:
+                    page.set_cropbox(fitz.Rect(crop))
+                page.set_rotation(rotation)
+            document.save(self.path)
+
+    def track_print_layout(self):
+        constants = print_form.win32con
+        self.active_orientation = None
+        self.page_orientations = []
+
+        def configure_dc(*args):
+            # A reset must occur outside StartPage/EndPage, even across copies.
+            self.assertEqual(self.printer.StartPage.call_count, self.printer.EndPage.call_count)
+            self.active_orientation = self.mode.Orientation
+            return 123
+
+        def device_caps(dc, cap):
+            self.assertEqual(dc, 123)
+            landscape = self.active_orientation == constants.DMORIENT_LANDSCAPE
+            return {
+                constants.HORZRES: 900 if landscape else 600,
+                constants.VERTRES: 600 if landscape else 900,
+                constants.LOGPIXELSX: 300, constants.LOGPIXELSY: 300,
+            }[cap]
+
+        self.gui.CreateDC.side_effect = configure_dc
+        self.gui.ResetDC.side_effect = configure_dc
+        self.printer.GetDeviceCaps.side_effect = device_caps
+        self.printer.StartPage.side_effect = lambda dc: self.page_orientations.append(self.active_orientation)
+
+    def test_orientation_matches_visible_pdf_page(self):
+        cases = [
+            ((72, 144, 0, None), 1),
+            ((144, 72, 0, None), 2),
+            ((72, 144, 90, None), 2),
+            ((72, 144, 180, None), 1),
+            ((72, 144, 270, None), 2),
+            ((144, 72, 90, None), 1),
+            ((144, 72, 270, None), 1),
+            ((144, 144, 0, None), 1),
+            ((144, 72, 0, (0, 0, 36, 72)), 1),
+            ((144, 72, 90, (0, 0, 36, 72)), 2),
+        ]
+        for page, expected in cases:
+            with self.subTest(page=page):
+                self.create_orientation_pdf([page])
+                self.track_print_layout()
+                print_form._print_pdf_document(str(self.path), "Selected printer")
+                self.assertEqual(self.page_orientations, [expected])
+                self.assertEqual(self.mode.PaperSize, 9)
+                self.assertEqual(self.mode.Duplex, 1)
+                self.assertTrue(self.mode.Fields & print_form.win32con.DM_ORIENTATION)
+        self.gui.ResetDC.assert_not_called()
+        self.printer.SetPrinter.assert_not_called()
+
+    def test_mixed_orientations_refresh_printable_area_and_preserve_copies(self):
+        self.create_orientation_pdf([(72, 144, 0, None), (72, 144, 90, None), (144, 72, 0, None)])
+        self.track_print_layout()
+        print_form._print_pdf_document(str(self.path), "Selected printer", copies=2)
+        self.assertEqual(self.page_orientations, [1, 2, 2, 1, 2, 2])
+        self.assertEqual(self.gui.ResetDC.call_count, 3)
+        self.assertEqual([call.args[1] for call in self.dib.draw.call_args_list],
+                         [(150, 150, 450, 750), (150, 150, 750, 450), (150, 150, 750, 450)] * 2)
+        self.printer.StartDoc.assert_called_once()
+        self.printer.EndDoc.assert_called_once_with(123)
+        self.gui.DeleteDC.assert_called_once_with(123)
+        self.printer.SetPrinter.assert_not_called()
+
+    def test_selected_pages_determine_initial_orientation_and_order(self):
+        self.create_orientation_pdf([(72, 144, 0, None), (144, 72, 0, None)])
+        self.track_print_layout()
+        with patch.object(print_form, "_get_print_temp_directory", return_value=self.temp.name):
+            print_form._print_with_selected_printer(str(self.path), "Selected printer", page_numbers=[1, 0])
+        self.assertEqual(self.page_orientations, [2, 1])
+        self.gui.ResetDC.assert_called_once_with(123, self.mode)
+
+    def test_orientation_rejected_by_driver_does_not_submit(self):
+        def reject_orientation(*args):
+            self.mode.Orientation = print_form.win32con.DMORIENT_LANDSCAPE
+            return print_form.win32con.IDOK
+
+        self.printer.DocumentProperties.side_effect = reject_orientation
+        with self.assertRaises(RuntimeError):
+            print_form._print_pdf_document(str(self.path), "Selected printer")
+        self.printer.StartDoc.assert_not_called()
+        self.gui.CreateDC.assert_not_called()
+        self.printer.ClosePrinter.assert_called_once()
+
+    def test_orientation_change_failure_aborts_job_and_releases_handles(self):
+        self.create_orientation_pdf([(72, 144, 0, None), (144, 72, 0, None)])
+        self.track_print_layout()
+        self.gui.ResetDC.side_effect = OSError("orientation change failed")
+        with self.assertRaisesRegex(OSError, "orientation change failed"):
+            print_form._print_pdf_document(str(self.path), "Selected printer")
+        self.assertEqual(self.page_orientations, [1])
+        self.printer.AbortDoc.assert_called_once_with(123)
+        self.printer.EndDoc.assert_not_called()
+        self.gui.DeleteDC.assert_called_once_with(123)
+        self.printer.ClosePrinter.assert_called_once()
 
     def test_failed_submission_or_rendering_never_reports_success(self):
         for method in ("StartDoc", "StartPage", "EndPage", "EndDoc"):
