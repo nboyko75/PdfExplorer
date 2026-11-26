@@ -152,6 +152,68 @@ class ExplorerClipboardTests(unittest.TestCase):
         self.assertEqual(mode, 'cut')
         native.CloseClipboard.assert_called_once()
 
+    def test_cancelled_elevation_preserves_pending_cut_paths_and_refreshes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            target = root / 'target'
+            target.mkdir()
+            paths = []
+            for name in ('completed.txt', 'cancelled.txt', 'pending.txt'):
+                path = root / name
+                path.write_text(name)
+                paths.append(str(path))
+
+            def transfer(owner, source, destination, **kwargs):
+                if source == paths[0]:
+                    Path(source).rename(destination)
+                    return True
+                return False
+
+            refresh = mock.Mock()
+            with mock.patch.object(self.module, '_read_native_clipboard', return_value=(paths, 'cut')), \
+                 mock.patch.object(self.module, '_transfer_path', side_effect=transfer) as launch, \
+                 mock.patch.object(self.module, '_prune_moved_file_previews') as prune:
+                self.module.paste_into_path(self.owner, str(target), refresh_callback=refresh,
+                                            update_toolbar_callback=mock.Mock())
+            self.assertEqual(launch.call_count, 2)
+            self.assertEqual(self.owner.file_clipboard_paths, paths[1:])
+            self.assertEqual(self.owner.file_clipboard_mode, 'cut')
+            self.assertTrue((target / 'completed.txt').exists())
+            self.assertTrue(Path(paths[1]).exists())
+            self.assertTrue(Path(paths[2]).exists())
+            refresh.assert_called_once()
+            prune.assert_called_once_with(self.owner)
+            self.module.wx.MessageBox.assert_not_called()
+
+    def test_cancelled_copy_stops_without_retry_or_error_dialog(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            target = root / 'target'
+            target.mkdir()
+            paths = [str(root / 'one.txt'), str(root / 'two.txt')]
+            for path in paths:
+                Path(path).touch()
+            with mock.patch.object(self.module, '_read_native_clipboard', return_value=(paths, 'copy')), \
+                 mock.patch.object(self.module, '_transfer_path', return_value=False) as launch:
+                self.module.paste_into_path(self.owner, str(target), refresh_callback=mock.Mock(),
+                                            update_toolbar_callback=mock.Mock())
+            launch.assert_called_once()
+            self.assertTrue(all(Path(path).exists() for path in paths))
+            self.module.wx.MessageBox.assert_not_called()
+
+    def test_transfer_rejects_same_path_and_recursive_folder_replacement(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            child = root / 'child'
+            child.mkdir()
+            file = child / 'file.txt'
+            file.write_text('keep')
+            for source, destination in ((child, child), (child, child / 'nested'), (file, root)):
+                with self.subTest(source=source, destination=destination):
+                    with self.assertRaises((self.module.shutil.Error, OSError)):
+                        self.module._transfer_path(self.owner, str(source), str(destination), overwrite=True)
+            self.assertEqual(file.read_text(), 'keep')
+
 
 if __name__ == '__main__':
     unittest.main()

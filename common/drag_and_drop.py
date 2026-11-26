@@ -1,5 +1,4 @@
 import os
-import shutil
 import sys
 
 import wx
@@ -78,28 +77,18 @@ class BaseFileSystemDropTarget(wx.DropTarget):
                         seen_dirs.add(normalized)
 
             try:
-                if move_files:
-                    if overwrite_target and os.path.exists(destination_path):
-                        if os.path.isdir(destination_path):
-                            shutil.rmtree(destination_path)
-                        else:
-                            os.remove(destination_path)
-                    shutil.move(source_path, destination_path)
-                elif os.path.isdir(source_path):
-                    if overwrite_target and os.path.exists(destination_path):
-                        shutil.rmtree(destination_path)
-                    shutil.copytree(source_path, destination_path)
-                else:
-                    if overwrite_target and os.path.exists(destination_path):
-                        os.remove(destination_path)
-                    shutil.copy2(source_path, destination_path)
+                if not copy_and_paste._transfer_path(
+                        self.owner, source_path, destination_path,
+                        move=move_files, overwrite=overwrite_target):
+                    break
             except Exception as exc:
                 errors.append(f"{source_path}: {exc}")
 
+        if move_files:
+            copy_and_paste._prune_moved_file_previews(self.owner)
+        refresh_after_fs_change(self.owner, affected_dirs=affected_dirs)
         if errors:
             wx.MessageBox("\n".join(errors), tr("app_title"), style=wx.OK | wx.ICON_ERROR)
-        else:
-            refresh_after_fs_change(self.owner, affected_dirs=affected_dirs)
 
         return True
 

@@ -62,7 +62,7 @@ class MovedFilePreviewTests(unittest.TestCase):
         self.assertEqual(len(self.first.preview_tabs), 1)
 
     def test_failed_move_keeps_source_preview(self):
-        with patch.object(copy_and_paste.shutil, "move", side_effect=OSError("Locked file")):
+        with patch.object(copy_and_paste, "_transfer_path", side_effect=OSError("Locked file")):
             self.paste()
         self.assertTrue(self.file.exists())
         self.assertEqual(self.first.current_preview_path, str(self.file))

@@ -378,6 +378,36 @@ def on_tree_paste(owner, path=None):
     paste_into_path(owner, target_path, _get_refresh_callback(owner), _get_update_toolbar_callback(owner))
 
 
+def _transfer_path(owner, source, destination, move=False, overwrite=False):
+    source_real = os.path.normcase(os.path.realpath(source))
+    destination_real = os.path.normcase(os.path.realpath(destination))
+    if source_real == destination_real:
+        raise shutil.SameFileError(source, destination, "Source and destination are the same")
+    try:
+        common_path = os.path.commonpath([source_real, destination_real])
+    except ValueError:  # Different drives.
+        common_path = None
+    if os.path.isdir(source) and common_path == source_real:
+        raise shutil.Error("Cannot copy or move a folder into itself")
+    if overwrite and os.path.isdir(destination) and common_path == destination_real:
+        raise shutil.Error("Cannot replace a folder that contains the source")
+    if os.name == "nt":
+        from file_operations.shell_transfer import transfer
+        return transfer(owner, source, destination, move=move, overwrite=overwrite)
+    if overwrite and os.path.exists(destination):
+        if os.path.isdir(destination):
+            shutil.rmtree(destination)
+        else:
+            os.remove(destination)
+    if move:
+        shutil.move(source, destination)
+    elif os.path.isdir(source):
+        shutil.copytree(source, destination)
+    else:
+        shutil.copy2(source, destination)
+    return True
+
+
 def paste_into_path(
     owner,
     target_path,
@@ -427,9 +457,6 @@ def paste_into_path(
         errors = []
         affected_dirs = [target_dir]
         moved_preview_target = None
-        pending_cut_paths = []
-        operation_aborted = False
-        files_moved = False
 
         if clipboard_mode == CLIPBOARD_MODE_CUT:
             for source_path in source_paths:
@@ -458,7 +485,6 @@ def paste_into_path(
             if os.path.exists(destination_path):
                 overwrite_choice = confirm_overwrite_callback(owner, destination_path)
                 if overwrite_choice is None:
-                    operation_aborted = True
                     break
                 if overwrite_choice is False:
                     destination_path = build_non_conflicting_path_callback(destination_path)
@@ -466,23 +492,10 @@ def paste_into_path(
                     overwrite_target = True
 
             try:
-                if clipboard_mode == CLIPBOARD_MODE_COPY:
-                    if os.path.isdir(normalized_source):
-                        if overwrite_target and os.path.exists(destination_path):
-                            shutil.rmtree(destination_path)
-                        shutil.copytree(normalized_source, destination_path)
-                    else:
-                        if overwrite_target and os.path.exists(destination_path):
-                            os.remove(destination_path)
-                        shutil.copy2(normalized_source, destination_path)
-                else:
-                    if overwrite_target and os.path.exists(destination_path):
-                        if os.path.isdir(destination_path):
-                            shutil.rmtree(destination_path)
-                        else:
-                            os.remove(destination_path)
-                    shutil.move(normalized_source, destination_path)
-                    files_moved = True
+                if not _transfer_path(owner, normalized_source, destination_path,
+                                      move=clipboard_mode == CLIPBOARD_MODE_CUT,
+                                      overwrite=overwrite_target):
+                    break
 
                 current_preview_path = getattr(owner, "current_preview_path", None)
                 if clipboard_mode == CLIPBOARD_MODE_CUT and current_preview_path:
@@ -490,18 +503,16 @@ def paste_into_path(
                         moved_preview_target = destination_path
             except Exception as exc:
                 errors.append(f"{normalized_source}: {exc}")
-                if clipboard_mode == CLIPBOARD_MODE_CUT:
-                    pending_cut_paths.append(normalized_source)
 
         if clipboard_mode == CLIPBOARD_MODE_CUT:
+            # Include cancelled/unprocessed items and partially moved folders.
+            pending_cut_paths = [path for path in source_paths if os.path.exists(path)]
             owner.file_clipboard_paths = pending_cut_paths
             owner.file_clipboard_mode = CLIPBOARD_MODE_CUT if pending_cut_paths else None
-
-        # Also reconcile completed moves when a later overwrite was cancelled.
-        if files_moved:
+            # A cancelled folder move may still have moved some children.
             _prune_moved_file_previews(owner)
 
-        if refresh_callback is not None and not operation_aborted:
+        if refresh_callback is not None:
             refresh_callback(owner, affected_dirs=affected_dirs, preferred_preview_path=moved_preview_target)
         if update_toolbar_callback is not None:
             update_toolbar_callback(owner)
