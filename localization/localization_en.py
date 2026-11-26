@@ -1,4 +1,5 @@
 TRANSLATIONS = {
+    "context_run_as_administrator": "Run as administrator",
     "preview_find_hint": "Find in preview (Ctrl+F)",
     "preview_find_previous": "Previous match (Shift+F3)",
     "preview_find_next": "Next match (F3 / Enter)",

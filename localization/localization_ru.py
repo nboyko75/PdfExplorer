@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 
 TRANSLATIONS = {
+    "context_run_as_administrator": "Запуск от имени администратора",
     "preview_find_hint": "Найти в предпросмотре (Ctrl+F)",
     "preview_find_previous": "Предыдущее совпадение (Shift+F3)",
     "preview_find_next": "Следующее совпадение (F3 / Enter)",

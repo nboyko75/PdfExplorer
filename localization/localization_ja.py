@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 
 TRANSLATIONS = {
+    "context_run_as_administrator": "管理者として実行",
     "preview_find_hint": "プレビュー内を検索 (Ctrl+F)",
     "preview_find_previous": "前の一致 (Shift+F3)",
     "preview_find_next": "次の一致 (F3 / Enter)",

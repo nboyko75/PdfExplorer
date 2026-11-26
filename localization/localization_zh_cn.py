@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 
 TRANSLATIONS = {
+    "context_run_as_administrator": "以管理员身份运行",
     "preview_find_hint": "在预览中查找 (Ctrl+F)",
     "preview_find_previous": "上一个匹配项 (Shift+F3)",
     "preview_find_next": "下一个匹配项 (F3 / Enter)",

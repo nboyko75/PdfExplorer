@@ -151,6 +151,7 @@ class ExplorerWorkspace(wx.Panel):
 
         self.file_menu = wx.Menu()
         self.file_open_item = menu_utils.append_menu_command(self.file_menu, self, menu_utils.FILE_COMMANDS["open"], context_factory=list_context)
+        self.file_run_as_administrator_item = None
         self.file_create_item = menu_utils.append_menu_command(self.file_menu, self, menu_utils.FILE_COMMANDS["create"], context_factory=list_context)
         self.file_scan_item = menu_utils.append_menu_command(self.file_menu, self, menu_utils.FILE_COMMANDS["scan"], context_factory=list_context)
         self.file_open_with_item = menu_utils.append_menu_command(self.file_menu, self, menu_utils.FILE_COMMANDS["open_with"], context_factory=list_context)
@@ -348,6 +349,19 @@ class ExplorerWorkspace(wx.Panel):
 
         self.file_scan_item.Enable(True)
         self.file_open_item.Enable(has_single_selection)
+        command = menu_utils.FILE_COMMANDS["run_as_administrator"]
+        context_factory = lambda: filelist.build_list_command_context(self, source="main")
+        if command.can_execute(context_factory()):
+            if self.file_run_as_administrator_item is None:
+                item = menu_utils.append_menu_command(self.file_menu, self, command, context_factory=context_factory)
+                self.file_menu.Remove(item)
+                self.file_menu.Insert(1, item)
+                self.file_run_as_administrator_item = item
+        elif self.file_run_as_administrator_item is not None:
+            item = self.file_run_as_administrator_item
+            self.Unbind(wx.EVT_MENU, id=item.GetId())
+            self.file_menu.DestroyItem(item)
+            self.file_run_as_administrator_item = None
         self.file_create_item.Enable(bool(menu_utils.FILE_COMMANDS["create"].can_execute(filelist.build_list_command_context(self, source="main"))))
         self.file_open_with_item.Enable(len(selected_items) == 1 and os.path.isfile(selected_items[0]))
         self.file_rename_item.Enable(has_single_selection)
@@ -808,6 +822,8 @@ class ExplorerWorkspace(wx.Panel):
                 self.menu_bar.SetMenuLabel(index, tr(key))
             self.file_scan_item.SetItemLabel(tr("scan"))
             self.file_open_item.SetItemLabel(tr("context_open"))
+            if self.file_run_as_administrator_item is not None:
+                self.file_run_as_administrator_item.SetItemLabel(tr("context_run_as_administrator"))
             self.file_create_item.SetItemLabel(tr("context_create"))
             self.file_create_item.SetHelp(tr("create_hint"))
             menu_utils.create_item.populate_menu(

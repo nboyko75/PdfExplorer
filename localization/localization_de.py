@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 
 TRANSLATIONS = {
+    "context_run_as_administrator": "Als Administrator ausführen",
     "preview_find_hint": "In Vorschau suchen (Strg+F)",
     "preview_find_previous": "Vorheriger Treffer (Umschalt+F3)",
     "preview_find_next": "Nächster Treffer (F3 / Eingabe)",

@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 
 TRANSLATIONS = {
+    "context_run_as_administrator": "Ejecutar como administrador",
     "preview_find_hint": "Buscar en la vista previa (Ctrl+F)",
     "preview_find_previous": "Coincidencia anterior (Mayús+F3)",
     "preview_find_next": "Coincidencia siguiente (F3 / Intro)",

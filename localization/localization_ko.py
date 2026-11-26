@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 
 TRANSLATIONS = {
+    "context_run_as_administrator": "관리자 권한으로 실행",
     "preview_find_hint": "미리 보기에서 찾기 (Ctrl+F)",
     "preview_find_previous": "이전 일치 항목 (Shift+F3)",
     "preview_find_next": "다음 일치 항목 (F3 / Enter)",

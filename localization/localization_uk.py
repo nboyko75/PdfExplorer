@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 
 TRANSLATIONS = {
+    "context_run_as_administrator": "Запустити від імені адміністратора",
     "preview_find_hint": "Знайти в попередньому перегляді (Ctrl+F)",
     "preview_find_previous": "Попередній збіг (Shift+F3)",
     "preview_find_next": "Наступний збіг (F3 / Enter)",
