@@ -1,4 +1,4 @@
-"""PDF files and pinned previews remember their own visible positions."""
+"""PDFs, images, and pinned previews remember their own visible positions."""
 import importlib
 import json
 import os
@@ -197,6 +197,64 @@ class PinnedPreviewPositionTests(unittest.TestCase):
         self.preview._close_preview_tab(self.owner, 0)
         self.preview.show_file_preview(self.owner, self.paths[0])
         self.assertLessEqual(abs(self.owner.pdf_page_panels[2].GetPosition().x), 10)
+
+    def prepare_image_previews(self):
+        self.owner.preview_tabs = []
+        container = wx.ScrolledWindow(self.frame, size=(240, 240))
+        container.SetScrollRate(10, 10)
+        self.owner.pdf_preview_container = container
+        self.owner.pdf_preview = wx.StaticBitmap(container)
+        self.owner.preview_text = wx.TextCtrl(self.frame)
+        paths = [os.path.join(self.directory, name) for name in ("first.png", "second.png")]
+        for path in paths:
+            self.assertTrue(wx.Image(600, 600).SaveFile(path, wx.BITMAP_TYPE_PNG))
+        return paths
+
+    def zoom_image(self, steps):
+        with mock.patch.object(self.preview, "_get_preview_owner_from_event", return_value=self.owner):
+            for _ in range(steps):
+                self.preview.on_preview_zoom_in(None)
+
+    def test_unpinned_images_restore_independent_zoom_and_scroll(self):
+        first, second = self.prepare_image_previews()
+        self.preview.show_file_preview(self.owner, first)
+        self.zoom_image(4)
+        self.owner.pdf_preview_container.Scroll(7, 9)
+        first_scroll = tuple(self.owner.pdf_preview_container.GetViewStart())
+        self.assertNotEqual(first_scroll, (0, 0))
+
+        self.preview.show_file_preview(self.owner, second)
+        self.assertEqual(self.owner.current_image_zoom, 1.0)
+        self.zoom_image(2)
+        self.owner.pdf_preview_container.Scroll(3, 4)
+        second_scroll = tuple(self.owner.pdf_preview_container.GetViewStart())
+
+        self.preview.show_file_preview(self.owner, first)
+        self.assertEqual(len(self.owner.preview_tabs), 1)
+        self.assertEqual(self.owner.current_image_zoom, 1.25 ** 4)
+        self.assertEqual(tuple(self.owner.pdf_preview_container.GetViewStart()), first_scroll)
+        self.preview.show_file_preview(self.owner, second)
+        self.assertEqual(self.owner.current_image_zoom, 1.25 ** 2)
+        self.assertEqual(tuple(self.owner.pdf_preview_container.GetViewStart()), second_scroll)
+
+    def test_image_zoom_survives_refresh_folder_selection_unpin_and_close(self):
+        first, second = self.prepare_image_previews()
+        self.preview.show_file_preview(self.owner, first)
+        self.preview._toggle_preview_tab_pin(self.owner, 0)
+        self.zoom_image(3)
+        self.preview.show_file_preview(self.owner, first, force_refresh=True)
+        self.assertEqual(self.owner.current_image_zoom, 1.25 ** 3)
+        self.preview.show_file_preview(self.owner, self.directory)
+        self.preview.show_file_preview(self.owner, first)
+        self.assertEqual(self.owner.current_image_zoom, 1.25 ** 3)
+        self.preview._toggle_preview_tab_pin(self.owner, 0)
+        self.preview.show_file_preview(self.owner, second)
+        self.preview.show_file_preview(self.owner, first)
+        self.assertEqual(self.owner.current_image_zoom, 1.25 ** 3)
+        self.preview._close_preview_tab(self.owner, 0)
+        self.preview.show_file_preview(self.owner, first)
+        self.assertEqual(self.owner.current_image_zoom, 1.25 ** 3)
+        self.assertEqual(self.owner.current_preview_mode, "single")
 
     def test_text_preview_restores_scroll_without_moving_caret(self):
         owner = self.owner

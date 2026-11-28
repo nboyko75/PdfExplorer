@@ -168,6 +168,15 @@ def _get_preview_position_state(owner):
         if not hasattr(owner, "_pdf_preview_positions"):
             owner._pdf_preview_positions = {}
         return owner._pdf_preview_positions.setdefault(path, {})
+    if path and (
+        getattr(owner, "current_preview_mode", None) == "single"
+        or path in getattr(owner, "_image_preview_positions", {})
+    ):
+        # Keep image zoom and scroll even after an unpinned tab is replaced.
+        # Use the rendered mode so every supported image format is included.
+        if not hasattr(owner, "_image_preview_positions"):
+            owner._image_preview_positions = {}
+        return owner._image_preview_positions.setdefault(path, {})
     if path:
         for tab in getattr(owner, "preview_tabs", []):
             if tab.get("pinned") and _normalize_preview_path(tab.get("path")) == path:
