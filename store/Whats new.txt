@@ -130,4 +130,6 @@ Added embedded search for .txt and other text previews
 Added Ctrl+G for Rotate Left and Ctrl+H for Rotate Right
 Each page uses portrait or landscape based on its visible dimensions, accounting for rotation and cropping. Mixed orientations and selected-page order are supported.
 Added "Run as administator" menu item for executable files.
-Windows now handles elevation through its native UAC dialog when administrator rights are required for Paste, drag-and-drop copy/move and delete operations. 
+Windows now handles elevation through its native UAC dialog when administrator rights are required for Paste, drag-and-drop copy/move and delete operations.
+
+1.0.14.0 

@@ -1894,8 +1894,11 @@ def show_pdf_feed(owner, path, force_all_pages=False):
 
 
 def _show_pdf_feed(owner, path, force_all_pages=False):
-    if (getattr(owner, "current_preview_mode", None) == "pages"
-            and _normalize_preview_path(getattr(owner, "current_pdf_path", None)) == _normalize_preview_path(path)):
+    refreshing_current_pdf = (
+        getattr(owner, "current_preview_mode", None) == "pages"
+        and _normalize_preview_path(getattr(owner, "current_pdf_path", None)) == _normalize_preview_path(path)
+    )
+    if refreshing_current_pdf:
         _save_pinned_preview_position(owner)
     tab = _get_pinned_preview_tab(owner)
     position = tab.get("preview_position") if tab else None
@@ -2007,6 +2010,9 @@ def _show_pdf_feed(owner, path, force_all_pages=False):
     set_preview_mode(owner, "pages")
     _layout_pdf_pages(owner)
     owner.filePreview.Layout()
+    if not refreshing_current_pdf:
+        # The shared scroller must not carry another document's position.
+        owner.pdf_pages_panel.Scroll(0, 0)
     _restore_pinned_preview_position(owner)
 
 
