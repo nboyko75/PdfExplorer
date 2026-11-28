@@ -825,7 +825,9 @@ class FilePreviewManualZoomTests(unittest.TestCase):
                 {"path": "second.pdf", "pinned": False},
             ],
             preview_active_tab_index=0,
-            preview_tab_pane=types.SimpleNamespace(Hide=mock.MagicMock(), Show=mock.MagicMock(), Layout=mock.MagicMock()),
+            preview_tab_pane=types.SimpleNamespace(
+                Hide=mock.MagicMock(), Show=mock.MagicMock(), Layout=mock.MagicMock(),
+                FitInside=mock.MagicMock(), _cancel_drag=mock.MagicMock()),
             preview_tab_sizer=types.SimpleNamespace(Clear=mock.MagicMock(), Add=mock.MagicMock()),
             preview_content_panel=types.SimpleNamespace(Layout=mock.MagicMock(), Refresh=mock.MagicMock()),
         )
@@ -846,7 +848,9 @@ class FilePreviewManualZoomTests(unittest.TestCase):
                 {"path": "right.pdf", "pinned": False},
             ],
             preview_active_tab_index=0,
-            preview_tab_pane=types.SimpleNamespace(Hide=mock.MagicMock(), Show=mock.MagicMock(), Layout=mock.MagicMock()),
+            preview_tab_pane=types.SimpleNamespace(
+                Hide=mock.MagicMock(), Show=mock.MagicMock(), Layout=mock.MagicMock(),
+                FitInside=mock.MagicMock(), _cancel_drag=mock.MagicMock()),
             preview_tab_sizer=types.SimpleNamespace(Clear=mock.MagicMock(), Add=mock.MagicMock()),
             preview_content_panel=types.SimpleNamespace(Layout=mock.MagicMock(), Refresh=mock.MagicMock()),
         )
@@ -885,7 +889,9 @@ class FilePreviewManualZoomTests(unittest.TestCase):
                 {"path": "other-right.pdf", "pinned": False, "caption": "other-right.pdf", "hint": "other-right.pdf"},
             ],
             preview_active_tab_index=0,
-            preview_tab_pane=types.SimpleNamespace(Hide=mock.MagicMock(), Show=mock.MagicMock(), Layout=mock.MagicMock()),
+            preview_tab_pane=types.SimpleNamespace(
+                Hide=mock.MagicMock(), Show=mock.MagicMock(), Layout=mock.MagicMock(),
+                FitInside=mock.MagicMock(), _cancel_drag=mock.MagicMock()),
             preview_tab_sizer=types.SimpleNamespace(Clear=mock.MagicMock(), Add=mock.MagicMock()),
             preview_content_panel=types.SimpleNamespace(Layout=mock.MagicMock(), Refresh=mock.MagicMock()),
         )
@@ -900,7 +906,9 @@ class FilePreviewManualZoomTests(unittest.TestCase):
                 {"path": "pinned.pdf", "pinned": True, "caption": "pinned.pdf", "hint": "pinned.pdf"},
             ],
             preview_active_tab_index=0,
-            preview_tab_pane=types.SimpleNamespace(Hide=mock.MagicMock(), Show=mock.MagicMock(), Layout=mock.MagicMock()),
+            preview_tab_pane=types.SimpleNamespace(
+                Hide=mock.MagicMock(), Show=mock.MagicMock(), Layout=mock.MagicMock(),
+                FitInside=mock.MagicMock(), _cancel_drag=mock.MagicMock()),
             preview_tab_sizer=types.SimpleNamespace(Clear=mock.MagicMock(), Add=mock.MagicMock()),
             preview_content_panel=types.SimpleNamespace(Layout=mock.MagicMock(), Refresh=mock.MagicMock()),
         )
@@ -917,7 +925,9 @@ class FilePreviewManualZoomTests(unittest.TestCase):
             office_preview_enabled=False,
             preview_tabs=[],
             preview_active_tab_index=None,
-            preview_tab_pane=types.SimpleNamespace(Hide=mock.MagicMock(), Show=mock.MagicMock(), Layout=mock.MagicMock()),
+            preview_tab_pane=types.SimpleNamespace(
+                Hide=mock.MagicMock(), Show=mock.MagicMock(), Layout=mock.MagicMock(),
+                FitInside=mock.MagicMock(), _cancel_drag=mock.MagicMock()),
             preview_tab_sizer=types.SimpleNamespace(Clear=mock.MagicMock(), Add=mock.MagicMock()),
             preview_content_panel=types.SimpleNamespace(Layout=mock.MagicMock(), Refresh=mock.MagicMock()),
         )
@@ -932,7 +942,9 @@ class FilePreviewManualZoomTests(unittest.TestCase):
             office_preview_enabled=False,
             preview_tabs=[],
             preview_active_tab_index=None,
-            preview_tab_pane=types.SimpleNamespace(Hide=mock.MagicMock(), Show=mock.MagicMock(), Layout=mock.MagicMock()),
+            preview_tab_pane=types.SimpleNamespace(
+                Hide=mock.MagicMock(), Show=mock.MagicMock(), Layout=mock.MagicMock(),
+                FitInside=mock.MagicMock(), _cancel_drag=mock.MagicMock()),
             preview_tab_sizer=types.SimpleNamespace(Clear=mock.MagicMock(), Add=mock.MagicMock()),
             preview_content_panel=types.SimpleNamespace(Layout=mock.MagicMock(), Refresh=mock.MagicMock()),
         )
@@ -954,7 +966,9 @@ class FilePreviewManualZoomTests(unittest.TestCase):
                 {"path": "keep.pdf", "pinned": False, "caption": "keep.pdf", "hint": "keep.pdf"},
             ],
             preview_active_tab_index=1,
-            preview_tab_pane=types.SimpleNamespace(Hide=mock.MagicMock(), Show=mock.MagicMock(), Layout=mock.MagicMock()),
+            preview_tab_pane=types.SimpleNamespace(
+                Hide=mock.MagicMock(), Show=mock.MagicMock(), Layout=mock.MagicMock(),
+                FitInside=mock.MagicMock(), _cancel_drag=mock.MagicMock()),
             preview_tab_sizer=types.SimpleNamespace(Clear=mock.MagicMock(), Add=mock.MagicMock()),
             preview_content_panel=types.SimpleNamespace(Layout=mock.MagicMock(), Refresh=mock.MagicMock()),
         )
@@ -976,7 +990,9 @@ class FilePreviewManualZoomTests(unittest.TestCase):
                 {"path": "other.pdf", "pinned": False, "caption": "other.pdf", "hint": "other.pdf"},
             ],
             preview_active_tab_index=2,
-            preview_tab_pane=types.SimpleNamespace(Hide=mock.MagicMock(), Show=mock.MagicMock(), Layout=mock.MagicMock()),
+            preview_tab_pane=types.SimpleNamespace(
+                Hide=mock.MagicMock(), Show=mock.MagicMock(), Layout=mock.MagicMock(),
+                FitInside=mock.MagicMock(), _cancel_drag=mock.MagicMock()),
             preview_tab_sizer=types.SimpleNamespace(Clear=mock.MagicMock(), Add=mock.MagicMock()),
             preview_content_panel=types.SimpleNamespace(Layout=mock.MagicMock(), Refresh=mock.MagicMock()),
         )
@@ -998,7 +1014,9 @@ class FilePreviewManualZoomTests(unittest.TestCase):
                 {"path": "other.pdf", "pinned": False, "caption": "other.pdf", "hint": "other.pdf"},
             ],
             preview_active_tab_index=2,
-            preview_tab_pane=types.SimpleNamespace(Hide=mock.MagicMock(), Show=mock.MagicMock(), Layout=mock.MagicMock()),
+            preview_tab_pane=types.SimpleNamespace(
+                Hide=mock.MagicMock(), Show=mock.MagicMock(), Layout=mock.MagicMock(),
+                FitInside=mock.MagicMock(), _cancel_drag=mock.MagicMock()),
             preview_tab_sizer=types.SimpleNamespace(Clear=mock.MagicMock(), Add=mock.MagicMock()),
             preview_content_panel=types.SimpleNamespace(Layout=mock.MagicMock(), Refresh=mock.MagicMock()),
         )
@@ -1025,7 +1043,9 @@ class FilePreviewManualZoomTests(unittest.TestCase):
                 {"path": "other.pdf", "pinned": False, "caption": "other.pdf", "hint": "other.pdf"},
             ],
             preview_active_tab_index=0,
-            preview_tab_pane=types.SimpleNamespace(Hide=mock.MagicMock(), Show=mock.MagicMock(), Layout=mock.MagicMock()),
+            preview_tab_pane=types.SimpleNamespace(
+                Hide=mock.MagicMock(), Show=mock.MagicMock(), Layout=mock.MagicMock(),
+                FitInside=mock.MagicMock(), _cancel_drag=mock.MagicMock()),
             preview_tab_sizer=types.SimpleNamespace(Clear=mock.MagicMock(), Add=mock.MagicMock()),
             preview_content_panel=types.SimpleNamespace(Layout=mock.MagicMock(), Refresh=mock.MagicMock()),
             preview_text=types.SimpleNamespace(Show=mock.MagicMock(), SetValue=mock.MagicMock()),
@@ -1064,7 +1084,9 @@ class FilePreviewManualZoomTests(unittest.TestCase):
                 {"path": "other.pdf", "pinned": False, "caption": "other.pdf", "hint": "other.pdf"},
             ],
             preview_active_tab_index=0,
-            preview_tab_pane=types.SimpleNamespace(Hide=mock.MagicMock(), Show=mock.MagicMock(), Layout=mock.MagicMock()),
+            preview_tab_pane=types.SimpleNamespace(
+                Hide=mock.MagicMock(), Show=mock.MagicMock(), Layout=mock.MagicMock(),
+                FitInside=mock.MagicMock(), _cancel_drag=mock.MagicMock()),
             preview_tab_sizer=types.SimpleNamespace(Clear=mock.MagicMock(), Add=mock.MagicMock()),
             preview_content_panel=types.SimpleNamespace(Layout=mock.MagicMock(), Refresh=mock.MagicMock()),
             preview_text=types.SimpleNamespace(Show=mock.MagicMock(), SetValue=mock.MagicMock()),
@@ -1099,7 +1121,9 @@ class FilePreviewManualZoomTests(unittest.TestCase):
                 {"path": "deleted.pdf", "pinned": False, "caption": "deleted.pdf", "hint": "deleted.pdf"},
             ],
             preview_active_tab_index=1,
-            preview_tab_pane=types.SimpleNamespace(Hide=mock.MagicMock(), Show=mock.MagicMock(), Layout=mock.MagicMock()),
+            preview_tab_pane=types.SimpleNamespace(
+                Hide=mock.MagicMock(), Show=mock.MagicMock(), Layout=mock.MagicMock(),
+                FitInside=mock.MagicMock(), _cancel_drag=mock.MagicMock()),
             preview_tab_sizer=types.SimpleNamespace(Clear=mock.MagicMock(), Add=mock.MagicMock()),
             preview_content_panel=types.SimpleNamespace(Layout=mock.MagicMock(), Refresh=mock.MagicMock()),
             preview_text=types.SimpleNamespace(Show=mock.MagicMock(), SetValue=mock.MagicMock()),
@@ -1138,7 +1162,9 @@ class FilePreviewManualZoomTests(unittest.TestCase):
                 {"path": "keep.pdf", "pinned": False, "caption": "keep.pdf", "hint": "keep.pdf"},
             ],
             preview_active_tab_index=0,
-            preview_tab_pane=types.SimpleNamespace(Hide=mock.MagicMock(), Show=mock.MagicMock(), Layout=mock.MagicMock()),
+            preview_tab_pane=types.SimpleNamespace(
+                Hide=mock.MagicMock(), Show=mock.MagicMock(), Layout=mock.MagicMock(),
+                FitInside=mock.MagicMock(), _cancel_drag=mock.MagicMock()),
             preview_tab_sizer=types.SimpleNamespace(Clear=mock.MagicMock(), Add=mock.MagicMock()),
             preview_content_panel=types.SimpleNamespace(Layout=mock.MagicMock(), Refresh=mock.MagicMock()),
             preview_text=types.SimpleNamespace(Show=mock.MagicMock(), SetValue=mock.MagicMock()),
@@ -1175,7 +1201,9 @@ class FilePreviewManualZoomTests(unittest.TestCase):
                 {"path": "keep.pdf", "pinned": False},
             ],
             preview_active_tab_index=1,
-            preview_tab_pane=types.SimpleNamespace(Hide=mock.MagicMock(), Show=mock.MagicMock(), Layout=mock.MagicMock()),
+            preview_tab_pane=types.SimpleNamespace(
+                Hide=mock.MagicMock(), Show=mock.MagicMock(), Layout=mock.MagicMock(),
+                FitInside=mock.MagicMock(), _cancel_drag=mock.MagicMock()),
             preview_tab_sizer=types.SimpleNamespace(Clear=mock.MagicMock(), Add=mock.MagicMock()),
             preview_content_panel=types.SimpleNamespace(Layout=mock.MagicMock(), Refresh=mock.MagicMock()),
         )

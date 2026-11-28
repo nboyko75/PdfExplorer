@@ -137,3 +137,4 @@ Windows now handles elevation through its native UAC dialog when administrator r
 Newly opened PDFs start at the beginning instead of inheriting the previous PDF’s scroll position. Pinned tabs retain their own saved positions.
 PDF remembers its own last scroll position during the app session
 mages now remember their individual zoom percentage and scroll position during the session
+Implemented preview panel reordering by dragging the filename or heading background, matching main tabs with drop markers, edge scrolling, and Escape cancellation.

@@ -297,10 +297,17 @@ def close_office_preview(owner, save_changes=False):
             pass
 
 
-def _normalize_preview_tabs(owner):
+def _normalize_preview_tabs(owner, *, preserve_order=False):
     _ensure_preview_tab_state(owner)
     if not owner.preview_tabs:
         owner.preview_active_tab_index = None
+        return
+
+    if preserve_order:
+        # Refreshing or replacing a preview must not undo a manual reorder.
+        index = owner.preview_active_tab_index
+        if index is not None:
+            owner.preview_active_tab_index = max(0, min(index, len(owner.preview_tabs) - 1))
         return
 
     active_index = owner.preview_active_tab_index
@@ -337,6 +344,8 @@ def _render_preview_tab_bar(owner):
     if tab_pane is None or tab_sizer is None:
         return
 
+    tab_pane._cancel_drag()
+    tab_pane.headings = {}
     try:
         tab_sizer.Clear(True)
     except Exception:
@@ -345,6 +354,7 @@ def _render_preview_tab_bar(owner):
     if not owner.preview_tabs:
         tab_pane.Hide()
         tab_pane.Layout()
+        tab_pane.FitInside()
         return
 
     active_index = owner.preview_active_tab_index
@@ -359,6 +369,7 @@ def _render_preview_tab_bar(owner):
         caption = _get_preview_tab_label(tab.get("path"))
         hint = _get_preview_tab_hint(tab.get("path"))
         tab_panel = wx.Panel(tab_pane, style=wx.BORDER_SIMPLE)
+        tab_pane.headings[id(tab)] = tab_panel
         tab_panel.SetMinSize((200, 28))
         if index == active_index:
             tab_panel.SetBackgroundColour(wx.Colour(230, 240, 255))
@@ -367,7 +378,7 @@ def _render_preview_tab_bar(owner):
 
         tab_label = wx.StaticText(tab_panel, label=caption)
         tab_label.SetToolTip(hint)
-        tab_label.Bind(wx.EVT_LEFT_DOWN, lambda event, tab_index=index: _select_preview_tab(owner, tab_index))
+        tab_label.Bind(wx.EVT_LEFT_DOWN, lambda event, item=tab: tab_pane.select_and_drag(event, item))
 
         pin_label = "📍" if tab.get("pinned") else "📌"
         pin_btn = wx.Button(tab_panel, label=pin_label, size=(28, 22))
@@ -383,11 +394,12 @@ def _render_preview_tab_bar(owner):
         row.Add(pin_btn, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 2)
         row.Add(close_btn, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 2)
         tab_panel.SetSizer(row)
-        tab_panel.Bind(wx.EVT_LEFT_DOWN, lambda event, tab_index=index: _select_preview_tab(owner, tab_index))
+        tab_panel.Bind(wx.EVT_LEFT_DOWN, lambda event, item=tab: tab_pane.select_and_drag(event, item))
         tab_sizer.Add(tab_panel, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT | wx.RIGHT, 2)
 
     tab_pane.Show(True)
     tab_pane.Layout()
+    tab_pane.FitInside()
     if hasattr(owner, "preview_content_panel"):
         owner.preview_content_panel.Layout()
         owner.preview_content_panel.Refresh()
@@ -396,16 +408,37 @@ def _render_preview_tab_bar(owner):
 def _select_preview_tab(owner, tab_index):
     _ensure_preview_tab_state(owner)
     if tab_index < 0 or tab_index >= len(owner.preview_tabs):
-        return
+        return False
 
     path = owner.preview_tabs[tab_index].get("path")
     if not confirm_preview_change(owner, path):
-        return
+        return False
     owner.preview_active_tab_index = tab_index
     if path:
         show_file_preview(owner, path)
     else:
         _render_preview_tab_bar(owner)
+    return True
+
+
+def _move_preview_tab(owner, tab, index):
+    """Move a heading without reloading its document or discarding view state."""
+    _ensure_preview_tab_state(owner)
+    old_index = next((i for i, item in enumerate(owner.preview_tabs) if item is tab), None)
+    if old_index is None:
+        return
+    index = max(0, min(index, len(owner.preview_tabs) - 1))
+    if index == old_index:
+        return
+    active_index = owner.preview_active_tab_index
+    active_tab = (owner.preview_tabs[active_index]
+                  if active_index is not None and 0 <= active_index < len(owner.preview_tabs)
+                  else None)
+    owner.preview_tabs.pop(old_index)
+    owner.preview_tabs.insert(index, tab)
+    owner.preview_active_tab_index = next(
+        (i for i, item in enumerate(owner.preview_tabs) if item is active_tab), None)
+    _render_preview_tab_bar(owner)
 
 
 def _toggle_preview_tab_pin(owner, tab_index):
@@ -587,7 +620,7 @@ def _prune_deleted_preview_tabs(owner):
             active_index,
             len(owner.preview_tabs) - 1,
         )
-        _normalize_preview_tabs(owner)
+        _normalize_preview_tabs(owner, preserve_order=True)
 
     if tabs_changed or removed_displayed_tab:
         _render_preview_tab_bar(owner)
@@ -660,7 +693,7 @@ def _sync_preview_tab_for_path(owner, path):
         })
         owner.preview_active_tab_index = len(owner.preview_tabs) - 1
 
-    _normalize_preview_tabs(owner)
+    _normalize_preview_tabs(owner, preserve_order=True)
     _render_preview_tab_bar(owner)
 
 
@@ -805,7 +838,9 @@ def build_file_preview_pane(owner, file_splitter):
     owner.pdf_preview.Bind(wx.EVT_CONTEXT_MENU, on_preview_right_click)
     owner.filePreview.Bind(wx.EVT_CONTEXT_MENU, on_preview_right_click)
 
-    owner.preview_tab_pane = wx.Panel(owner.preview_content_panel)
+    from controls.preview_tabs import PreviewTabs
+    owner.preview_tab_pane = PreviewTabs(
+        owner.preview_content_panel, owner, _select_preview_tab, _move_preview_tab)
     owner.preview_tab_pane.Hide()
     owner.preview_tab_sizer = wx.BoxSizer(wx.HORIZONTAL)
     owner.preview_tab_pane.SetSizer(owner.preview_tab_sizer)
