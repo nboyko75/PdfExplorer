@@ -159,9 +159,15 @@ def _ensure_preview_tab_state(owner):
         owner.preview_active_tab_index = None
 
 
-def _get_pinned_preview_tab(owner):
+def _get_preview_position_state(owner):
     # The active tab index can already point at the destination while switching.
-    path = _normalize_preview_path(getattr(owner, "current_preview_path", None))
+    current_path = getattr(owner, "current_preview_path", None)
+    path = _normalize_preview_path(current_path)
+    if path and is_pdf_file(current_path):
+        # PDF positions survive replacing or closing their preview tabs.
+        if not hasattr(owner, "_pdf_preview_positions"):
+            owner._pdf_preview_positions = {}
+        return owner._pdf_preview_positions.setdefault(path, {})
     if path:
         for tab in getattr(owner, "preview_tabs", []):
             if tab.get("pinned") and _normalize_preview_path(tab.get("path")) == path:
@@ -169,8 +175,8 @@ def _get_pinned_preview_tab(owner):
     return None
 
 
-def _save_pinned_preview_position(owner):
-    tab = _get_pinned_preview_tab(owner)
+def _save_preview_position(owner):
+    tab = _get_preview_position_state(owner)
     if tab is None:
         return
     mode = getattr(owner, "current_preview_mode", None)
@@ -216,8 +222,8 @@ def _save_pinned_preview_position(owner):
         }
 
 
-def _restore_pinned_preview_position(owner):
-    tab = _get_pinned_preview_tab(owner)
+def _restore_preview_position(owner):
+    tab = _get_preview_position_state(owner)
     position = tab.get("preview_position") if tab else None
     if not position:
         return
@@ -247,7 +253,7 @@ def _restore_html_preview_position(owner, html_preview, request):
     if getattr(owner, "_html_preview_request", None) is not request or not request.get("loaded"):
         return
     _apply_html_zoom(owner, html_preview)
-    tab = _get_pinned_preview_tab(owner)
+    tab = _get_preview_position_state(owner)
     position = tab.get("preview_position") if tab else None
     if position and position["mode"] == "html":
         x, y = position["scroll"]
@@ -434,6 +440,9 @@ def _close_preview_tab(owner, tab_index):
 
     if is_closing_active_tab and not confirm_preview_change(owner, None):
         return
+
+    if is_closing_active_tab:
+        _save_preview_position(owner)
 
     active_index = owner.preview_active_tab_index
     del owner.preview_tabs[tab_index]
@@ -1899,8 +1908,8 @@ def _show_pdf_feed(owner, path, force_all_pages=False):
         and _normalize_preview_path(getattr(owner, "current_pdf_path", None)) == _normalize_preview_path(path)
     )
     if refreshing_current_pdf:
-        _save_pinned_preview_position(owner)
-    tab = _get_pinned_preview_tab(owner)
+        _save_preview_position(owner)
+    tab = _get_preview_position_state(owner)
     position = tab.get("preview_position") if tab else None
     if position and position["mode"] == "pages":
         force_all_pages = force_all_pages or position["page"] >= pdf_utils._get_show_pages_limit_for_path(path)
@@ -2013,7 +2022,7 @@ def _show_pdf_feed(owner, path, force_all_pages=False):
     if not refreshing_current_pdf:
         # The shared scroller must not carry another document's position.
         owner.pdf_pages_panel.Scroll(0, 0)
-    _restore_pinned_preview_position(owner)
+    _restore_preview_position(owner)
 
 
 def on_pdf_page_select_wrapper(owner, event):
@@ -2118,7 +2127,7 @@ def show_file_preview(owner, path, *, force_refresh=False):
 
 
 def _show_file_preview(owner, path, *, force_refresh=False):
-    _save_pinned_preview_position(owner)
+    _save_preview_position(owner)
     _prune_deleted_preview_tabs(owner)
 
     clear_for_selection = (
@@ -2207,7 +2216,7 @@ def _show_file_preview(owner, path, *, force_refresh=False):
     owner.current_preview_path = path
     _reset_pdf_view_mode_for_new_file(owner, previous_path, path)
     _clear_preview_content_state(owner)
-    tab = _get_pinned_preview_tab(owner)
+    tab = _get_preview_position_state(owner)
     position = tab.get("preview_position") if tab else None
     if position and position["mode"] == "html":
         owner.current_html_zoom = position["zoom"]
@@ -2235,7 +2244,7 @@ def _show_file_preview(owner, path, *, force_refresh=False):
         try:
             handler(owner, path)
             if getattr(owner, "current_preview_mode", None) in {"text", "single"}:
-                _restore_pinned_preview_position(owner)
+                _restore_preview_position(owner)
         except Exception as exc:
             owner.preview_text.SetValue(tr("unable_preview_file", exc=exc))
             set_preview_mode(owner, "text")

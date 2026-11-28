@@ -1,4 +1,4 @@
-"""Pinned previews return to the visible page, independently of selection."""
+"""PDF files and pinned previews remember their own visible positions."""
 import importlib
 import json
 import os
@@ -133,14 +133,16 @@ class PinnedPreviewPositionTests(unittest.TestCase):
                     error.assert_not_called()
                     dialog.assert_called_once_with(self.owner, 5, 3)
 
-    def test_folder_selection_preserves_position_and_unpin_discards_it(self):
+    def test_folder_selection_and_unpin_preserve_pdf_position(self):
         self.preview.show_file_preview(self.owner, self.paths[0])
         self.scroll_to_page(2)
         self.preview.show_file_preview(self.owner, self.directory)
         self.preview.show_file_preview(self.owner, self.paths[0])
         self.assertLessEqual(abs(self.owner.pdf_page_panels[2].GetPosition().x), 10)
         self.preview._toggle_preview_tab_pin(self.owner, 0)
-        self.assertTrue(all("preview_position" not in tab for tab in self.owner.preview_tabs))
+        self.preview.show_file_preview(self.owner, self.paths[1])
+        self.preview.show_file_preview(self.owner, self.paths[0])
+        self.assertLessEqual(abs(self.owner.pdf_page_panels[2].GetPosition().x), 10)
 
     def test_return_to_page_beyond_preview_limit_loads_that_page(self):
         self.preview.show_file_preview(self.owner, self.paths[0])
@@ -168,12 +170,33 @@ class PinnedPreviewPositionTests(unittest.TestCase):
         self.preview.show_pdf_feed(self.owner, self.paths[0])
         self.assertLessEqual(abs(self.owner.pdf_page_panels[3].GetPosition().x), 10)
 
-    def test_unpinned_preview_does_not_save_position(self):
-        self.owner.preview_tabs[0]["pinned"] = False
+    def test_unpinned_pdfs_restore_their_own_positions_in_both_orientations(self):
+        for vertical in (False, True):
+            with self.subTest(vertical=vertical):
+                self.preview.show_file_preview(self.owner, None)
+                self.owner.preview_tabs = []
+                self.owner._pdf_preview_positions = {}
+                self.owner.preview_vertical_view = vertical
+                self.preview.show_file_preview(self.owner, self.paths[0])
+                self.scroll_to_page(2)
+                self.preview.show_file_preview(self.owner, self.paths[1])
+                self.assertEqual(tuple(self.owner.pdf_pages_panel.GetViewStart()), (0, 0))
+                self.scroll_to_page(3)
+                self.preview.show_file_preview(self.owner, self.paths[0])
+                self.assertEqual(len(self.owner.preview_tabs), 1)
+                self.assertLessEqual(abs(self.owner.pdf_page_panels[2].GetPosition()[int(vertical)]), 10)
+                with mock.patch.object(self.preview.pdf_utils, "_get_show_pages_limit_for_path", return_value=2):
+                    self.preview.show_file_preview(self.owner, self.paths[1])
+                self.assertEqual(len(self.owner.pdf_page_panels), 5)
+                self.assertLessEqual(abs(self.owner.pdf_page_panels[3].GetPosition()[int(vertical)]), 10)
+
+    def test_closed_pdf_preview_restores_position_when_reopened(self):
+        self.owner.preview_tabs = []
         self.preview.show_file_preview(self.owner, self.paths[0])
         self.scroll_to_page(2)
-        self.preview._save_pinned_preview_position(self.owner)
-        self.assertNotIn("preview_position", self.owner.preview_tabs[0])
+        self.preview._close_preview_tab(self.owner, 0)
+        self.preview.show_file_preview(self.owner, self.paths[0])
+        self.assertLessEqual(abs(self.owner.pdf_page_panels[2].GetPosition().x), 10)
 
     def test_text_preview_restores_scroll_without_moving_caret(self):
         owner = self.owner
@@ -181,9 +204,9 @@ class PinnedPreviewPositionTests(unittest.TestCase):
         owner.current_preview_mode = "text"
         owner.preview_text = mock.Mock()
         owner.preview_text.GetScrollPos.return_value = 42
-        self.preview._save_pinned_preview_position(owner)
+        self.preview._save_preview_position(owner)
         owner.preview_text.GetScrollPos.return_value = 0
-        self.preview._restore_pinned_preview_position(owner)
+        self.preview._restore_preview_position(owner)
         owner.preview_text.ScrollLines.assert_called_once_with(42)
         owner.preview_text.SetInsertionPoint.assert_not_called()
 
@@ -195,11 +218,11 @@ class PinnedPreviewPositionTests(unittest.TestCase):
         owner.current_preview_path = self.paths[0]
         owner.current_preview_mode = "office"
         owner._html_preview_request = {"url": "file:///preview.html", "loaded": True}
-        self.preview._save_pinned_preview_position(owner)
+        self.preview._save_preview_position(owner)
         request = {"url": "file:///preview.html"}
         owner._html_preview_request = request
         # Navigating away before loading must not overwrite the saved scroll.
-        self.preview._save_pinned_preview_position(owner)
+        self.preview._save_preview_position(owner)
         event = mock.Mock()
         event.GetEventObject.return_value = browser
         event.GetURL.return_value = request["url"]
