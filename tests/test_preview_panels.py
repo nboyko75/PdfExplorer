@@ -171,7 +171,8 @@ class PreviewPanelTests(unittest.TestCase):
         self.assertEqual(self.right.GetBackgroundColour(), wx.SystemSettings.GetColour(wx.SYS_COLOUR_BTNFACE))
         self.assertEqual([tab["path"] for tab in self.right.preview_tabs], [self.paths[1]])
         self.assertEqual(self.right.preview_active_tab_index, 0)
-        self.assertEqual(len(self.right.preview_tab_pane.headings), 1)
+        self.assertEqual(len(self.right.preview_tab_pane.headings), 2)
+        self.assertEqual([tab["path"] for _, _, tab in self.right.preview_tab_pane.entries], self.paths[:2])
         self.assertIs(self.left.preview_tabs, left_tabs)
         self.assertIs(self.right.preview_tabs, right_tabs)
         self.assertNotIn("preview_panel_count", self.saved)
@@ -184,6 +185,158 @@ class PreviewPanelTests(unittest.TestCase):
         self.assertEqual(self.left.pdf_pages_panel.GetViewStart(), scroll)
         self.assertEqual(self.right.current_preview_path, self.paths[1])
         self.assertEqual(self.right.GetBackgroundColour(), wx.SystemSettings.GetColour(wx.SYS_COLOUR_HIGHLIGHT))
+        self.assertEqual(len(self.left.preview_tab_pane.headings), 1)
+        self.assertEqual(len(self.right.preview_tab_pane.headings), 1)
+
+    def click_combined_tab(self, tab):
+        tabs = self.workspace.active_preview_panel.preview_tab_pane
+        label = tabs.headings[id(tab)].GetChildren()[0]
+        event = wx.MouseEvent(wx.wxEVT_LEFT_DOWN)
+        event.SetEventObject(label)
+        event.SetPosition(wx.Point(5, 5))
+        event.SetLeftDown(True)
+        label.GetEventHandler().ProcessEvent(event)
+        # A click also prepares heading dragging. Release its native capture.
+        self.workspace.active_preview_panel.preview_tab_pane._cancel_drag()
+
+    def test_combined_tabs_select_both_documents_without_transferring_ownership(self):
+        self.open_both()
+        self.left.pdf_pages_panel.Scroll(0, 10)
+        scroll = self.left.pdf_pages_panel.GetViewStart()
+        left_tabs, right_tabs = self.left.preview_tabs, self.right.preview_tabs
+        self.controller.set_count(1)
+        for pane in (self.left, self.right, self.left):
+            self.click_combined_tab(pane.preview_tabs[0])
+            self.assertIs(self.workspace.active_preview_panel, pane)
+            self.assertIs(self.controller.splitter.GetWindow1(), pane)
+            self.assertTrue(pane.IsShown())
+            self.assertFalse(self.controller.splitter.IsSplit())
+            self.assertEqual(pane.GetBackgroundColour(), wx.SystemSettings.GetColour(wx.SYS_COLOUR_BTNFACE))
+            self.assertEqual(len(pane.preview_tab_pane.headings), 2)
+            self.assertTrue(pane.preview_toolbar_panel.IsShown())
+        self.assertEqual(self.left.preview_tabs, left_tabs)
+        self.assertEqual(self.right.preview_tabs, right_tabs)
+        self.assertIs(self.left.preview_tabs[0], left_tabs[0])
+        self.assertIs(self.right.preview_tabs[0], right_tabs[0])
+        self.assertEqual(self.left.pdf_pages_panel.GetViewStart(), scroll)
+        self.controller.set_count(2)
+        self.assertIs(self.controller.splitter.GetWindow1(), self.left)
+        self.assertIs(self.controller.splitter.GetWindow2(), self.right)
+        self.assertEqual(self.left.current_preview_path, self.paths[0])
+        self.assertEqual(self.right.current_preview_path, self.paths[1])
+        self.assertEqual(len(self.left.preview_tab_pane.headings), 1)
+        self.assertEqual(len(self.right.preview_tab_pane.headings), 1)
+
+    def test_activating_split_panel_does_not_destroy_clicked_tab_before_dispatch(self):
+        self.open_both()
+        tab = self.left.preview_tabs[0]
+        label = self.left.preview_tab_pane.headings[id(tab)].GetChildren()[0]
+        event = wx.MouseEvent(wx.wxEVT_LEFT_DOWN)
+        event.SetEventObject(label)
+        event.SetPosition(wx.Point(5, 5))
+        event.SetLeftDown(True)
+        self.controller.filter.FilterEvent(event)
+        self.assertIs(self.workspace.active_preview_panel, self.left)
+        self.assertFalse(label.IsBeingDeleted())
+        label.GetEventHandler().ProcessEvent(event)
+        self.left.preview_tab_pane._cancel_drag()
+        self.assertEqual(self.left.current_preview_path, self.paths[0])
+
+    def test_rotation_from_foreign_tab_in_single_mode_updates_its_own_panel(self):
+        from common.workspace_context import workspace_scope
+        from file_operations import pdf_utils
+        self.open_both()
+        self.controller.set_count(1)
+        self.click_combined_tab(self.left.preview_tabs[0])
+        self.preview.select_pdf_page(self.left, self.left.pdf_page_panels[0])
+        menu = wx.Menu()
+        try:
+            items = self.preview.build_rotation_menu(self.left, menu)
+            event = wx.CommandEvent(wx.wxEVT_MENU, items["rotate_right_item"].GetId())
+            event.SetEventObject(menu)
+            self.left.preview_rotate_menu_btn.GetEventHandler().ProcessEvent(event)
+        finally:
+            menu.Destroy()
+        with workspace_scope(self.workspace), pdf_utils._open_pdf_document(self.paths[0]) as doc:
+            self.assertEqual([page.rotation for page in doc], [90, 0, 0])
+        bitmap = self.left.pdf_page_panels[0].GetChildren()[1].GetBitmap()
+        self.assertGreater(bitmap.GetWidth(), bitmap.GetHeight())
+        self.assertEqual(len(self.left.preview_tab_pane.headings), 2)
+        self.controller.set_count(2)
+        self.assertEqual(len(self.left.preview_tabs), 1)
+        self.assertEqual(len(self.right.preview_tabs), 1)
+        self.assertEqual(self.right.current_preview_path, self.paths[1])
+
+    def test_combined_pin_and_close_act_on_original_panel(self):
+        self.open_both()
+        self.controller.set_count(1)
+        tab = self.left.preview_tabs[0]
+
+        def click_button(child_index):
+            button = self.right.preview_tab_pane.headings[id(tab)].GetChildren()[child_index]
+            event = wx.CommandEvent(wx.wxEVT_COMMAND_BUTTON_CLICKED, button.GetId())
+            event.SetEventObject(button)
+            button.GetEventHandler().ProcessEvent(event)
+
+        click_button(1)
+        self.assertTrue(tab["pinned"])
+        self.assertFalse(self.right.preview_tabs[0]["pinned"])
+        self.assertIs(self.workspace.active_preview_panel, self.right)
+        with mock.patch.object(self.preview, "confirm_preview_change", return_value=False):
+            click_button(2)
+        self.assertEqual(len(self.right.preview_tab_pane.headings), 2)
+        click_button(2)
+        self.assertEqual(self.left.preview_tabs, [])
+        self.assertIsNone(self.left.current_preview_path)
+        self.assertEqual(self.right.current_preview_path, self.paths[1])
+        self.assertEqual(len(self.right.preview_tab_pane.headings), 1)
+        for _ in range(2):
+            self.controller.set_count(2)
+            self.controller.set_count(1)
+        self.assertEqual(self.left.preview_tabs, [])
+        self.assertEqual(len(self.right.preview_tab_pane.headings), 1)
+
+    def test_combined_drag_changes_order_only_within_original_panel(self):
+        self.open_both()
+        first = self.left.preview_tabs[0]
+        first["pinned"] = True
+        self.left.show_file_preview(self.paths[2])
+        second = self.left.preview_tabs[1]
+        second["pinned"] = True
+        self.controller.set_count(1)
+        tabs = self.right.preview_tab_pane
+        self.assertEqual(tabs._drag_tabs(), [first, second, self.right.preview_tabs[0]])
+        tabs._move_drag_tab(first, 2)
+        self.assertEqual(self.left.preview_tabs, [second, first])
+        self.assertEqual([tab["path"] for tab in self.right.preview_tabs], [self.paths[1]])
+        self.controller.set_count(2)
+        self.assertEqual(self.left.preview_tabs, [second, first])
+        self.assertEqual(self.left.current_preview_path, self.paths[2])
+        self.assertEqual(len(self.left.preview_tab_pane.headings), 2)
+
+    def test_combined_tabs_remain_accessible_when_visible_panel_has_no_tabs(self):
+        self.open_both()
+        self.controller.set_count(1)
+        self.preview._close_preview_tab(self.right, 0)
+        self.assertTrue(self.right.preview_tab_pane.IsShown())
+        self.assertEqual(len(self.right.preview_tab_pane.headings), 1)
+        self.click_combined_tab(self.left.preview_tabs[0])
+        self.assertIs(self.workspace.active_preview_panel, self.left)
+        self.assertEqual(self.workspace.current_preview_path, self.paths[0])
+        self.assertEqual(self.right.preview_tabs, [])
+
+    def test_combined_tab_selection_respects_cancelled_document_change(self):
+        self.open_both()
+        first = self.left.preview_tabs[0]
+        first["pinned"] = True
+        self.left.show_file_preview(self.paths[2])
+        self.controller.set_count(1)
+        with mock.patch.object(self.preview, "confirm_preview_change", return_value=False):
+            self.click_combined_tab(first)
+        self.assertIs(self.workspace.active_preview_panel, self.right)
+        self.assertIs(self.controller.splitter.GetWindow1(), self.right)
+        self.assertEqual(self.left.current_preview_path, self.paths[2])
+        self.assertEqual(len(self.right.preview_tab_pane.headings), 3)
 
     def test_repeated_toggle_preserves_each_panels_order_pins_and_selected_tab(self):
         self.open_both()

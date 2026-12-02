@@ -173,8 +173,21 @@ class PreviewPanels:
         if self.workspace.__dict__.get("active_preview_panel") is pane:
             return
         self.workspace.active_preview_panel = pane
+        if self.count == 1:
+            visible = self.splitter.GetWindow1()
+            if visible is not pane:
+                scroll = visible.preview_tab_pane.GetViewStart()
+                self.splitter.ReplaceWindow(visible, pane)
+                visible.Hide()
+                pane.Show()
+            else:
+                scroll = pane.preview_tab_pane.GetViewStart()
         for candidate in self.panes:
             candidate.preview_toolbar_panel.Show(candidate is pane)
+        if self.count == 1:
+            from controls import file_preview
+            file_preview._render_preview_tab_bar(pane)
+            pane.preview_tab_pane.Scroll(*scroll)
         self.update_borders()
         self.toolbar_host.Layout()
         self.container.Layout()
@@ -205,6 +218,9 @@ class PreviewPanels:
             self.count = count
         for pane in self.panes:
             pane.preview_split_view_btn.SetValue(count == 2)
+        from controls import file_preview
+        for pane in self.panes if count == 2 else [self.workspace.active_preview_panel]:
+            file_preview._render_preview_tab_bar(pane)
         self.update_borders()
         self.container.Layout()
         if persist:

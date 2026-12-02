@@ -339,19 +339,27 @@ def _normalize_preview_tabs(owner, *, preserve_order=False):
 
 def _render_preview_tab_bar(owner):
     _ensure_preview_tab_state(owner)
+    entries = [(owner, index, tab) for index, tab in enumerate(owner.preview_tabs)]
+    controller = getattr(owner, "dual_preview", None)
+    if controller is not None and controller.count == 1 and owner in controller.panes:
+        # Display both panels' tabs without transferring their document state.
+        entries = [(pane, index, tab) for pane in controller.panes
+                   for index, tab in enumerate(pane.preview_tabs)]
+        owner = controller.workspace.active_preview_panel
     tab_pane = getattr(owner, "preview_tab_pane", None)
     tab_sizer = getattr(owner, "preview_tab_sizer", None)
     if tab_pane is None or tab_sizer is None:
         return
 
     tab_pane._cancel_drag()
+    tab_pane.entries = entries
     tab_pane.headings = {}
     try:
         tab_sizer.Clear(True)
     except Exception:
         pass
 
-    if not owner.preview_tabs:
+    if not entries:
         tab_pane.Hide()
         tab_pane.Layout()
         tab_pane.FitInside()
@@ -365,13 +373,13 @@ def _render_preview_tab_bar(owner):
         active_index = None
         owner.preview_active_tab_index = None
 
-    for index, tab in enumerate(owner.preview_tabs):
+    for tab_owner, index, tab in entries:
         caption = _get_preview_tab_label(tab.get("path"))
         hint = _get_preview_tab_hint(tab.get("path"))
         tab_panel = wx.Panel(tab_pane, style=wx.BORDER_SIMPLE)
         tab_pane.headings[id(tab)] = tab_panel
         tab_panel.SetMinSize((200, 28))
-        if index == active_index:
+        if tab_owner is owner and index == active_index:
             tab_panel.SetBackgroundColour(wx.Colour(230, 240, 255))
         else:
             tab_panel.SetBackgroundColour(wx.NullColour)
@@ -383,11 +391,11 @@ def _render_preview_tab_bar(owner):
         pin_label = "📍" if tab.get("pinned") else "📌"
         pin_btn = wx.Button(tab_panel, label=pin_label, size=(28, 22))
         pin_btn.SetToolTip(tr("preview_pin_button") if not tab.get("pinned") else tr("preview_unpin_button"))
-        pin_btn.Bind(wx.EVT_BUTTON, lambda event, tab_index=index: _toggle_preview_tab_pin(owner, tab_index))
+        pin_btn.Bind(wx.EVT_BUTTON, lambda event, pane=tab_owner, tab_index=index: _toggle_preview_tab_pin(pane, tab_index))
 
         close_btn = wx.Button(tab_panel, label="✕", size=(28, 22))
         close_btn.SetToolTip(tr("preview_close_tab_button"))
-        close_btn.Bind(wx.EVT_BUTTON, lambda event, tab_index=index: _close_preview_tab(owner, tab_index))
+        close_btn.Bind(wx.EVT_BUTTON, lambda event, pane=tab_owner, tab_index=index: _close_preview_tab(pane, tab_index))
 
         row = wx.BoxSizer(wx.HORIZONTAL)
         row.Add(tab_label, 1, wx.ALIGN_CENTER_VERTICAL | wx.LEFT | wx.RIGHT, 6)
@@ -413,6 +421,9 @@ def _select_preview_tab(owner, tab_index):
     path = owner.preview_tabs[tab_index].get("path")
     if not confirm_preview_change(owner, path):
         return False
+    controller = getattr(owner, "dual_preview", None)
+    if controller is not None and controller.count == 1 and owner in controller.panes:
+        controller.activate(owner)
     owner.preview_active_tab_index = tab_index
     if path:
         show_file_preview(owner, path)
