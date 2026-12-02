@@ -6,6 +6,13 @@ import wx
 from localization import tr
 
 
+PREVIEW_ACTIVATION_SCRIPT = """
+document.addEventListener('pointerdown', function () {
+    window.previewActivation.postMessage('activate');
+}, true);
+"""
+
+
 def is_preview_attribute(name):
     return (name.startswith(("preview_", "pdf_", "current_preview_", "current_image_",
                              "selected_pdf_", "html_", "office_preview_", "_html_",
@@ -92,6 +99,23 @@ class PreviewPanel(wx.Panel):
 
     def on_preview_resize(self, event):
         type(self.workspace).on_preview_resize(self, event)
+
+    def bind_browser_activation(self, browser, html2):
+        # WebView2's native children consume mouse events before wx's filter.
+        # Document-start injection also covers Office sheet frames and reloads.
+        if browser.AddScriptMessageHandler("previewActivation"):
+            browser.Bind(html2.EVT_WEBVIEW_SCRIPT_MESSAGE_RECEIVED,
+                         self.on_browser_activation)
+            browser.AddUserScript(PREVIEW_ACTIVATION_SCRIPT,
+                                  html2.WEBVIEW_INJECT_AT_DOCUMENT_START)
+
+    def on_browser_activation(self, event):
+        controller = self.workspace.dual_preview
+        if (event.GetString() == "activate"
+                and event.GetEventObject() is getattr(self, "html_preview", None)
+                and controller.count == 2 and self.IsShownOnScreen()):
+            controller.activate(self)
+        event.Skip()
 
     def on_toolbar_menu(self, event):
         # The shared toolbar host is outside this pane's window ancestry.

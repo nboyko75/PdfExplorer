@@ -1748,6 +1748,9 @@ def _ensure_html_preview_widget(owner):
                 return None
             html_preview = create_webview(wx_html2, owner.pdf_preview_container)
         html_preview.Bind(wx.EVT_CONTEXT_MENU, on_preview_right_click)
+        bind_activation = getattr(owner, "bind_browser_activation", None)
+        if callable(bind_activation):
+            bind_activation(html_preview, wx_html2)
         if hasattr(wx_html2, "EVT_WEBVIEW_LOADED"):
             html_preview.Bind(
                 wx_html2.EVT_WEBVIEW_LOADED,

@@ -91,6 +91,58 @@ class PreviewPanelTests(unittest.TestCase):
             self.assertTrue(self.left.preview_toolbar_panel.IsShown())
             self.assertFalse(self.right.preview_toolbar_panel.IsShown())
 
+    def test_first_office_browser_click_activates_its_panel_without_consuming_click(self):
+        self.controller.set_count(2)
+        self.controller.activate(self.right)
+        self.left.current_preview_mode = "office"
+        browser = mock.Mock()
+        self.left.html_preview = browser
+        event = mock.Mock()
+        event.GetEventObject.return_value = browser
+        event.GetString.return_value = "activate"
+        with mock.patch.object(type(self.left), "IsShownOnScreen", return_value=True):
+            self.left.on_browser_activation(event)
+        self.assertIs(self.workspace.active_preview_panel, self.left)
+        self.assertEqual(self.left.GetBackgroundColour(), wx.SystemSettings.GetColour(wx.SYS_COLOUR_HIGHLIGHT))
+        self.assertTrue(self.left.preview_toolbar_panel.IsShown())
+        self.assertFalse(self.right.preview_toolbar_panel.IsShown())
+        event.Skip.assert_called_once()
+        browser.LoadURL.assert_not_called()
+
+    def test_browser_activation_ignores_hidden_single_and_unrelated_events(self):
+        self.controller.set_count(2)
+        self.controller.activate(self.right)
+        browser = mock.Mock()
+        self.left.html_preview = browser
+        for visible, count, source, message in (
+            (False, 2, browser, "activate"),
+            (True, 1, browser, "activate"),
+            (True, 2, object(), "activate"),
+            (True, 2, browser, "other-message"),
+        ):
+            with self.subTest(visible=visible, count=count, message=message):
+                self.controller.set_count(count)
+                event = mock.Mock()
+                event.GetEventObject.return_value = source
+                event.GetString.return_value = message
+                with mock.patch.object(type(self.left), "IsShownOnScreen", return_value=visible):
+                    self.left.on_browser_activation(event)
+                self.assertIs(self.workspace.active_preview_panel, self.right)
+
+    def test_office_browser_installs_activation_bridge_when_created(self):
+        import wx.html2 as html2
+        browser = mock.Mock()
+        with mock.patch.object(self.preview, "create_webview", return_value=browser), \
+                mock.patch.object(self.preview, "wx_html2", html2), \
+                mock.patch.object(self.left.pdf_preview_container, "GetSizer", return_value=mock.Mock()):
+            self.assertIs(self.preview._ensure_html_preview_widget(self.left), browser)
+        browser.AddScriptMessageHandler.assert_called_once_with("previewActivation")
+        browser.Bind.assert_any_call(html2.EVT_WEBVIEW_SCRIPT_MESSAGE_RECEIVED, self.left.on_browser_activation)
+        script, injection = browser.AddUserScript.call_args.args
+        self.assertIn("'pointerdown'", script)
+        self.assertNotIn("preventDefault", script)
+        self.assertEqual(injection, html2.WEBVIEW_INJECT_AT_DOCUMENT_START)
+
     def test_toolbar_and_menu_commands_target_active_panel(self):
         self.open_both()
         left_zoom = self.left.pdf_preview_zoom
