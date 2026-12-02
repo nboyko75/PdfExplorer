@@ -35,7 +35,7 @@ import common.menu_utils as menu_utils
 TAB_LAYOUT_KEYS = (
     "main_splitter_sash", "preview_splitter_sash", "favorite_splitter_sash",
     "favorite_standard_shortcuts_splitter_sash", "favorite_panel_above_tree",
-    "standard_shortcuts_visible", "preview_panel_count", "preview_panels_sash",
+    "standard_shortcuts_visible", "preview_panels_sash",
 )
 
 @scoped_workspace
@@ -693,7 +693,6 @@ class ExplorerWorkspace(PreviewWorkspaceMixin, wx.Panel):
         values = {
             "main_splitter_sash": main_sash,
             "preview_splitter_sash": preview_sash,
-            "preview_panel_count": self.dual_preview.count,
             "preview_panels_sash": self.dual_preview.sash,
             "favorite_splitter_sash": favorite_sash,
             "favorite_standard_shortcuts_splitter_sash": int(favorite_standard_shortcuts_sash),

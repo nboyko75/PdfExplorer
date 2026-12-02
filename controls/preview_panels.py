@@ -250,7 +250,8 @@ class PreviewPanels:
         saved_sash = settings.get("preview_panels_sash")
         if isinstance(saved_sash, int) and saved_sash > 0:
             self.sash = saved_sash
-        self.set_count(settings.get("preview_panel_count", 1), persist=False)
+        # Always open with one pane, including installations with an old saved count.
+        self.set_count(1, persist=False)
         if self.splitter.IsSplit() and self.sash > 0:
             self.splitter.SetSashPosition(self.sash)
 

@@ -121,7 +121,7 @@ class PreviewPanelTests(unittest.TestCase):
         self.assertEqual(len(self.right.preview_tab_pane.headings), 2)
         self.assertEqual(self.left.preview_tabs, [])
         self.assertIn(self.preview._normalize_preview_path(self.paths[0]), self.right._pdf_preview_positions)
-        self.assertEqual(self.saved["preview_panel_count"], 1)
+        self.assertNotIn("preview_panel_count", self.saved)
         self.assertEqual(self.saved["preview_panels_sash"], 350)
         self.controller.set_count(2)
         self.assertIs(self.controller.splitter.GetWindow1(), self.left)
@@ -194,26 +194,32 @@ class PreviewPanelTests(unittest.TestCase):
             set_active_workspace(self.workspace)
             load_locale("en")
 
-    def test_new_workspace_restores_saved_panel_count_and_splitter(self):
+    def test_new_workspace_starts_single_and_retains_saved_splitter(self):
         self.controller.set_count(2)
         self.controller.splitter.SetSashPosition(375)
         self.controller.on_sash(mock.Mock())
         self.frame.add_tab(self.temp.name)
         restored = self.frame.active_workspace.dual_preview
-        self.assertEqual(restored.count, 2)
+        self.assertEqual(restored.count, 1)
+        restored.set_count(2)
         self.assertEqual(restored.splitter.GetSashPosition(), 375)
         restored.set_count(1)
-        self.assertEqual(self.saved["preview_panel_count"], 1)
+        self.assertNotIn("preview_panel_count", self.saved)
         self.assertEqual(self.saved["preview_panels_sash"], 375)
 
-    def test_new_window_restores_two_panels_from_saved_settings(self):
+    def test_new_window_ignores_legacy_two_panel_setting_and_keeps_splitter(self):
         self.controller.set_count(2)
         self.controller.splitter.SetSashPosition(325)
         self.workspace.save_splitter_positions()
+        self.assertNotIn("preview_panel_count", self.saved)
+        self.saved["preview_panel_count"] = 2
         second = self.main.FileExplorer(initial_path=self.temp.name)
         try:
             restored = second.active_workspace.dual_preview
-            self.assertEqual(restored.count, 2)
+            self.assertEqual(restored.count, 1)
+            self.assertFalse(restored.splitter.IsSplit())
+            self.assertFalse(second.active_workspace.preview_split_view_btn.GetValue())
+            restored.set_count(2)
             self.assertEqual(restored.splitter.GetSashPosition(), 325)
         finally:
             second.active_workspace._closing_workspace = True
