@@ -267,6 +267,7 @@ TRANSLATIONS = {
     "preview_zoom_out_button": "縮小",
     "preview_horizontal_view": "横並び表示",
     "preview_vertical_view": "縦並び表示",
+    "preview_two_panels": "?????????2???",
     "preview_show_mode": "表示モード",
     "preview_show_1_page_wide": "横に1ページ表示",
     "preview_show_2_pages_wide": "横に2ページ表示",

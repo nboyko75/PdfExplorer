@@ -1,0 +1,210 @@
+"""Native two-panel previews: ownership, commands, hiding and saved layout."""
+import importlib
+from pathlib import Path
+import tempfile
+import unittest
+from unittest import mock
+
+import fitz
+import wx
+
+from common import window_tools
+from common.workspace_context import set_active_workspace
+from controls.preview_panels import PreviewActivationFilter
+
+
+class PreviewPanelTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = wx.App.Get() or wx.App(False)
+
+    def setUp(self):
+        self.main = importlib.import_module("main")
+        self.preview = importlib.import_module("controls.file_preview")
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.saved = {}
+        for target, name, replacement in (
+            (self.main, "load_settings", lambda: dict(self.saved)),
+            (window_tools, "load_settings", lambda: dict(self.saved)),
+            (window_tools, "save_settings", self.saved.update),
+        ):
+            patcher = mock.patch.object(target, name, replacement)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.frame = self.main.FileExplorer(initial_path=self.temp.name)
+        self.workspace = self.frame.active_workspace
+        self.controller = self.workspace.dual_preview
+        self.left, self.right = self.controller.panes
+        self.frame.Layout()
+        self.paths = []
+        for index in range(3):
+            path = Path(self.temp.name) / f"document-{index}.pdf"
+            with fitz.open() as doc:
+                for page in range(3):
+                    doc.new_page(width=200, height=300).insert_text((30, 40), f"File {index}, page {page}")
+                doc.save(path)
+            self.paths.append(str(path))
+
+    def tearDown(self):
+        for workspace in self.frame.workspaces:
+            workspace._closing_workspace = True
+            workspace.dual_preview.dispose()
+        if self.frame._geometry_save_timer:
+            self.frame._geometry_save_timer.Stop()
+        self.frame.Destroy()
+        self.app.ProcessPendingEvents()
+        set_active_workspace(None)
+
+    def open_both(self):
+        self.controller.set_count(2)
+        self.workspace.show_file_preview(self.paths[0])
+        self.controller.activate(self.right)
+        self.workspace.show_file_preview(self.paths[1])
+
+    def test_default_vertical_and_independent_documents_and_tabs(self):
+        self.assertEqual(self.controller.count, 1)
+        self.assertTrue(self.workspace.preview_vertical_view)
+        self.open_both()
+        self.assertEqual(self.left.current_preview_path, self.paths[0])
+        self.assertEqual(self.right.current_preview_path, self.paths[1])
+        self.assertIs(self.workspace.preview_tabs, self.right.preview_tabs)
+        self.assertIsNot(self.left.preview_tabs, self.right.preview_tabs)
+        for pane in self.controller.panes:
+            self.assertEqual(pane.pdf_pages_sizer.GetOrientation(), wx.VERTICAL)
+            self.assertEqual(len(pane.pdf_page_panels), 3)
+        self.workspace.show_file_preview(self.paths[2])
+        self.assertEqual(self.left.current_preview_path, self.paths[0])
+        self.assertEqual(self.right.current_preview_path, self.paths[2])
+
+    def test_focus_and_mouse_on_descendants_activate_exactly_one_panel(self):
+        self.open_both()
+        for kind in (wx.wxEVT_LEFT_DOWN, wx.wxEVT_SET_FOCUS):
+            self.controller.activate(self.right)
+            event = wx.FocusEvent(kind) if kind == wx.wxEVT_SET_FOCUS else wx.MouseEvent(kind)
+            event.SetEventObject(self.left.pdf_page_panels[0].GetChildren()[0])
+            self.assertEqual(self.controller.filter.FilterEvent(event), PreviewActivationFilter.Event_Skip)
+            self.assertIs(self.workspace.active_preview_panel, self.left)
+            self.assertEqual(self.left.GetBackgroundColour(), wx.SystemSettings.GetColour(wx.SYS_COLOUR_HIGHLIGHT))
+            self.assertNotEqual(self.right.GetBackgroundColour(), self.left.GetBackgroundColour())
+            self.assertTrue(self.left.preview_toolbar_panel.IsShown())
+            self.assertFalse(self.right.preview_toolbar_panel.IsShown())
+
+    def test_toolbar_and_menu_commands_target_active_panel(self):
+        self.open_both()
+        left_zoom = self.left.pdf_preview_zoom
+        event = wx.CommandEvent(wx.wxEVT_COMMAND_BUTTON_CLICKED)
+        event.SetEventObject(self.right.preview_zoom_in_btn)
+        self.right.preview_zoom_in_btn.GetEventHandler().ProcessEvent(event)
+        self.assertGreater(self.right.pdf_preview_zoom, left_zoom)
+        self.assertEqual(self.left.pdf_preview_zoom, left_zoom)
+        self.controller.activate(self.left)
+        menu_event = wx.CommandEvent(wx.wxEVT_MENU)
+        menu_event.SetEventObject(self.workspace)
+        self.preview.on_preview_show_2_pages_wide(menu_event)
+        self.assertEqual(self.left.pdf_page_view_mode, self.preview.PAGE_VIEW_MODE_2_WIDE)
+        self.assertNotEqual(self.right.pdf_page_view_mode, self.left.pdf_page_view_mode)
+
+    def test_collapse_keeps_active_right_panel_and_restores_documents_and_sash(self):
+        self.open_both()
+        self.controller.splitter.SetSashPosition(350)
+        self.controller.on_sash(mock.Mock())
+        self.left.pdf_pages_panel.Scroll(0, 12)
+        scroll = self.left.pdf_pages_panel.GetViewStart()
+        self.controller.set_count(1)
+        self.assertIs(self.controller.splitter.GetWindow1(), self.right)
+        self.assertIs(self.workspace.active_preview_panel, self.right)
+        self.assertFalse(self.left.IsShown())
+        self.assertEqual(self.saved["preview_panel_count"], 1)
+        self.assertEqual(self.saved["preview_panels_sash"], 350)
+        self.controller.set_count(2)
+        self.assertIs(self.controller.splitter.GetWindow1(), self.left)
+        self.assertIs(self.controller.splitter.GetWindow2(), self.right)
+        self.assertEqual(self.controller.splitter.GetSashPosition(), 350)
+        self.assertEqual(self.left.pdf_pages_panel.GetViewStart(), scroll)
+        self.assertEqual(self.left.current_preview_path, self.paths[0])
+        self.assertEqual(self.right.current_preview_path, self.paths[1])
+
+    def test_new_workspace_restores_saved_panel_count_and_splitter(self):
+        self.controller.set_count(2)
+        self.controller.splitter.SetSashPosition(375)
+        self.controller.on_sash(mock.Mock())
+        self.frame.add_tab(self.temp.name)
+        restored = self.frame.active_workspace.dual_preview
+        self.assertEqual(restored.count, 2)
+        self.assertEqual(restored.splitter.GetSashPosition(), 375)
+        restored.set_count(1)
+        self.assertEqual(self.saved["preview_panel_count"], 1)
+        self.assertEqual(self.saved["preview_panels_sash"], 375)
+
+    def test_new_window_restores_two_panels_from_saved_settings(self):
+        self.controller.set_count(2)
+        self.controller.splitter.SetSashPosition(325)
+        self.workspace.save_splitter_positions()
+        second = self.main.FileExplorer(initial_path=self.temp.name)
+        try:
+            restored = second.active_workspace.dual_preview
+            self.assertEqual(restored.count, 2)
+            self.assertEqual(restored.splitter.GetSashPosition(), 325)
+        finally:
+            second.active_workspace._closing_workspace = True
+            second.active_workspace.dual_preview.dispose()
+            second.Destroy()
+            set_active_workspace(self.workspace)
+
+    def test_toggle_button_and_non_pdf_previews(self):
+        text_path = Path(self.temp.name) / "notes.txt"
+        text_path.write_text("Keep this text in the left panel.")
+        image_path = Path(self.temp.name) / "image.png"
+        wx.Bitmap(40, 60).SaveFile(str(image_path), wx.BITMAP_TYPE_PNG)
+        button = self.left.preview_split_view_btn
+        button.SetValue(True)
+        event = wx.CommandEvent(wx.wxEVT_COMMAND_TOGGLEBUTTON_CLICKED)
+        event.SetEventObject(button)
+        button.GetEventHandler().ProcessEvent(event)
+        self.assertEqual(self.controller.count, 2)
+        self.workspace.show_file_preview(str(text_path))
+        self.controller.activate(self.right)
+        self.workspace.show_file_preview(str(image_path))
+        self.assertEqual(self.left.preview_text.GetValue(), text_path.read_text())
+        self.assertEqual(self.left.current_preview_mode, "text")
+        self.assertEqual(self.right.current_preview_mode, "single")
+        self.assertEqual(self.right.current_image_preview.GetSize(), (40, 60))
+        self.assertTrue(self.right.preview_split_view_btn.IsEnabled())
+
+    def test_page_drop_feedback_has_panel_local_state(self):
+        from common.drag_and_drop import create_drag_overlay, hide_drag_overlay
+        self.open_both()
+        overlay = create_drag_overlay(self.left)
+        self.assertIs(self.left.drag_overlay, overlay)
+        self.assertIsNone(self.right.drag_overlay)
+        hide_drag_overlay(self.left)
+        self.assertFalse(overlay.IsShown())
+
+    def test_deferred_resize_keeps_original_owner_after_activation_changes(self):
+        self.open_both()
+        self.left._last_preview_size = None
+        self.left._pdf_preview_resize_refresh_pending = False
+        callbacks = []
+        with mock.patch.object(type(self.left), "IsShownOnScreen", return_value=True), \
+                mock.patch.object(self.main.wx, "CallAfter", side_effect=callbacks.append), \
+                mock.patch.object(self.preview, "show_pdf_feed") as render:
+            self.left.on_preview_resize(mock.Mock())
+            self.controller.activate(self.right)
+            for callback in callbacks:
+                callback()
+        render.assert_called_once_with(self.left, self.paths[0])
+
+    def test_prune_deleted_file_in_hidden_panel(self):
+        from file_operations.copy_and_paste import _prune_moved_file_previews
+        self.open_both()
+        self.controller.set_count(1)
+        Path(self.paths[0]).unlink()
+        _prune_moved_file_previews(self.workspace)
+        self.assertIsNone(self.left.current_preview_path)
+        self.assertEqual(self.left.preview_tabs, [])
+        self.assertEqual(self.right.current_preview_path, self.paths[1])
+
+
+if __name__ == "__main__":
+    unittest.main()

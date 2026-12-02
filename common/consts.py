@@ -41,6 +41,8 @@ PERSISTED_LAYOUT_KEYS = {
     "scan_dialog_size",
     "main_splitter_sash",
     "preview_splitter_sash",
+    "preview_panel_count",
+    "preview_panels_sash",
     "favorite_splitter_sash",
     "favorite_standard_shortcuts_splitter_sash",
     "favorite_panel_above_tree",

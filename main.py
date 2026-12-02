@@ -27,6 +27,7 @@ import controls.scan_form as scan_form
 import controls.about_form as about_form
 import controls.help_form as help_form
 from controls.explorer_tabs import ExplorerTabs
+from controls.preview_panels import PreviewWorkspaceMixin, build_preview_panels
 from common.workspace_context import scoped_workspace, workspace_scope, set_active_workspace
 import common.menu_utils as menu_utils
 
@@ -34,11 +35,11 @@ import common.menu_utils as menu_utils
 TAB_LAYOUT_KEYS = (
     "main_splitter_sash", "preview_splitter_sash", "favorite_splitter_sash",
     "favorite_standard_shortcuts_splitter_sash", "favorite_panel_above_tree",
-    "standard_shortcuts_visible",
+    "standard_shortcuts_visible", "preview_panel_count", "preview_panels_sash",
 )
 
 @scoped_workspace
-class ExplorerWorkspace(wx.Panel):
+class ExplorerWorkspace(PreviewWorkspaceMixin, wx.Panel):
     def __init__(self, parent, host, initial_path=None):
         self.host = host
         self._pdf_session_bytes = {}
@@ -53,7 +54,7 @@ class ExplorerWorkspace(wx.Panel):
         self.history_index = -1
         self.show_hidden = bool(settings.get("show_hidden", False))
         self.preview_enabled = bool(settings.get("preview_enabled", True))
-        self.preview_vertical_view = bool(settings.get("preview_vertical_view", False))
+        self.preview_vertical_view = bool(settings.get("preview_vertical_view", True))
         self.office_preview_enabled = bool(settings.get("office_preview_enabled", False))
         self.current_pdf_path = None
         self.selected_pdf_page_panel = None
@@ -488,7 +489,7 @@ class ExplorerWorkspace(wx.Panel):
 
         filelist.build_list_panel(self, self.fileSplitter)
 
-        file_preview.build_file_preview_pane(self, self.fileSplitter)
+        build_preview_panels(self, self.fileSplitter)
 
         sizer = wx.BoxSizer(wx.HORIZONTAL)
         sizer.Add(self.fileSplitter, 1, wx.EXPAND)
@@ -668,6 +669,9 @@ class ExplorerWorkspace(wx.Panel):
         if self.fileSplitter is not None and self.fileSplitter.IsSplit():
             preview_sash = int(self.fileSplitter.GetSashPosition())
 
+        if self.dual_preview.splitter.IsSplit():
+            self.dual_preview.sash = self.dual_preview.splitter.GetSashPosition()
+
         if self.favorite_splitter is not None and self.favorite_splitter.IsSplit():
             favorite_sash = int(self.favorite_splitter.GetSashPosition())
 
@@ -689,6 +693,8 @@ class ExplorerWorkspace(wx.Panel):
         values = {
             "main_splitter_sash": main_sash,
             "preview_splitter_sash": preview_sash,
+            "preview_panel_count": self.dual_preview.count,
+            "preview_panels_sash": self.dual_preview.sash,
             "favorite_splitter_sash": favorite_sash,
             "favorite_standard_shortcuts_splitter_sash": int(favorite_standard_shortcuts_sash),
             "favorite_panel_above_tree": bool(self.favorite_panel_above_tree),
@@ -728,6 +734,8 @@ class ExplorerWorkspace(wx.Panel):
         preview_sash = settings.get("preview_splitter_sash")
         if isinstance(preview_sash, int) and self.fileSplitter is not None and self.fileSplitter.IsSplit():
             self.fileSplitter.SetSashPosition(max(100, preview_sash))
+
+        self.dual_preview.restore(settings)
 
         favorite_sash = settings.get("favorite_splitter_sash")
         favorite_above_tree = bool(settings.get("favorite_panel_above_tree", False))
@@ -797,8 +805,7 @@ class ExplorerWorkspace(wx.Panel):
         search_dialog = getattr(self, '_search_form_dialog', None)
         if search_dialog:
             search_dialog.Close()
-        file_preview.video_preview.close_video_preview(self)
-        file_preview.close_office_preview(self, save_changes=False)
+        self.dual_preview.dispose()
         self._pdf_session_bytes.clear()
         self.menu_bar.Destroy()
         self.Destroy()
@@ -874,21 +881,7 @@ class ExplorerWorkspace(wx.Panel):
                 column.SetImage(-1)
             self.list.SetColumn(index, column)
         self.update_list_sort_header_icons()
-        ## self.preview_edit_btn.SetToolTip(tr("preview_edit_button"))
-        self.preview_save_btn.SetToolTip(tr("preview_save_button"))
-        self.preview_cancel_btn.SetToolTip(tr("preview_cancel_button"))
-        ## self.preview_delete_btn.SetToolTip(tr("preview_delete_button"))
-        self.preview_zoom_in_btn.SetToolTip(tr("preview_zoom_in_button"))
-        self.preview_zoom_out_btn.SetToolTip(tr("preview_zoom_out_button"))
-        self.preview_rotate_menu_btn.SetToolTip(tr("preview_rotate_button"))
-        ## self.preview_auto_rotate_btn.SetToolTip(tr("preview_auto_rotate_button"))
-        file_preview.sync_pdf_page_view_mode_controls(self)
-        self.preview_optimize_btn.SetToolTip(tr("preview_optimize_button"))
-        self.preview_adjust_page_width_btn.SetToolTip(tr("preview_adjust_page_width_button"))
-        self.preview_import_from_file_btn.SetToolTip(tr("preview_import_button"))
-        self.preview_export_pages_btn.SetToolTip(tr("preview_export_pages_button"))
-        self.preview_remove_page_btn.SetToolTip(tr("preview_remove_page_button"))
-        self.preview_move_page_btn.SetToolTip(tr("preview_move_page_button"))
+        self.dual_preview.refresh_locale()
         self.list_scan_btn.SetToolTip(tr("scan"))
         self.list_open_btn.SetToolTip(tr("context_open"))
         self.list_create_btn.SetToolTip(tr("create_hint"))
@@ -1120,8 +1113,6 @@ class ExplorerWorkspace(wx.Panel):
         tree_control.bind_tree_events(self)
         filelist.bind_list_events(self)
 
-        file_preview.bind_preview_events(self)
-        self.filePreview.Bind(wx.EVT_SIZE, self.on_preview_resize)
         for splitter in (self.main_splitter, self.fileSplitter, self.favorite_splitter):
             splitter.Bind(wx.EVT_SPLITTER_SASH_POS_CHANGED, self.on_splitter_changed)
 
@@ -1523,7 +1514,7 @@ class FileExplorer(wx.Frame):
         if original is not None:
             original.save_list_view_state()
             original.save_last_folder()
-            settings["preview_vertical_view"] = getattr(original, "preview_vertical_view", False)
+            settings["preview_vertical_view"] = getattr(original, "preview_vertical_view", True)
         update_settings(settings)
         if self._geometry_save_timer is not None:
             self._geometry_save_timer.Stop()

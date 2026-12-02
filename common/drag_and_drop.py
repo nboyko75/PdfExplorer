@@ -336,7 +336,7 @@ class PdfPageDropTarget(wx.DropTarget):
 
 def create_drag_overlay(owner):
     if owner.drag_overlay is None:
-        owner.drag_overlay = wx.PopupWindow(owner, style=wx.BORDER_SIMPLE)
+        owner.drag_overlay = wx.PopupWindow(owner, wx.BORDER_SIMPLE)
         panel = wx.Panel(owner.drag_overlay)
         panel.SetBackgroundColour(wx.Colour(255, 255, 255))
         owner.drag_overlay_text = wx.StaticText(panel, label="")
@@ -376,7 +376,7 @@ def hide_drag_overlay(owner):
 
 def create_drop_frame(owner):
     if getattr(owner, "drop_frame", None) is None:
-        owner.drop_frame = wx.PopupWindow(owner, style=wx.BORDER_NONE)
+        owner.drop_frame = wx.PopupWindow(owner, wx.BORDER_NONE)
         panel = wx.Panel(owner.drop_frame)
         panel.SetBackgroundColour(wx.Colour(0, 120, 215))
         owner.drop_frame.SetBackgroundColour(wx.Colour(0, 120, 215))

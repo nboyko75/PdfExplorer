@@ -138,3 +138,10 @@ Newly opened PDFs start at the beginning instead of inheriting the previous PDFâ
 PDF remembers its own last scroll position during the app session
 mages now remember their individual zoom percentage and scroll position during the session
 Implemented preview panel reordering by dragging the filename or heading background, matching main tabs with drop markers, edge scrolling, and Escape cancellation.
+
+Implemented:
+- Vertical PDF layout by default.
+- Page-layout icons with bidirectional arrows.
+- Toggle for two side-by-side previews with a splitter.
+- Colored border around the active panel.
+- Saved panel count and splitter position.

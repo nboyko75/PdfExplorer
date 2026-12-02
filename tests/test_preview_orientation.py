@@ -45,14 +45,14 @@ class PreviewOrientationTests(unittest.TestCase):
             pdf_preview_zoom=1.25,
         )
 
-    def test_default_is_horizontal_and_icons_are_distinct(self):
+    def test_default_is_vertical_and_icons_are_distinct(self):
         self.preview._layout_pdf_pages(self.owner)
         first, second = (self.owner.pdf_page_panels[i] for i in (0, 1))
-        self.assertEqual(first.GetPosition().y, second.GetPosition().y)
-        self.assertGreater(second.GetPosition().x, first.GetPosition().x)
-        self.assertGreater(self.owner.pdf_pages_panel.GetVirtualSize().x, 240)
-        self.assertTrue(self.owner.preview_horizontal_view_btn.GetValue())
-        self.assertFalse(self.owner.preview_vertical_view_btn.GetValue())
+        self.assertEqual(first.GetPosition().x, second.GetPosition().x)
+        self.assertGreater(second.GetPosition().y, first.GetPosition().y)
+        self.assertGreater(self.owner.pdf_pages_panel.GetVirtualSize().y, 240)
+        self.assertFalse(self.owner.preview_horizontal_view_btn.GetValue())
+        self.assertTrue(self.owner.preview_vertical_view_btn.GetValue())
         self.assertNotEqual(
             self.owner.preview_horizontal_view_btn.GetBitmap().ConvertToImage().GetData(),
             self.owner.preview_vertical_view_btn.GetBitmap().ConvertToImage().GetData(),

@@ -278,6 +278,7 @@ TRANSLATIONS = {
     "preview_zoom_out_button": "Diminuir zoom",
     "preview_horizontal_view": "Visualização horizontal",
     "preview_vertical_view": "Visualização vertical",
+    "preview_two_panels": "Dois pain?is de visualiza??o",
     "preview_show_mode": "Modo de exibicao",
     "preview_show_1_page_wide": "Mostrar 1 pagina na largura",
     "preview_show_2_pages_wide": "Mostrar 2 paginas na largura",

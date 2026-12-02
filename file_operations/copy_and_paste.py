@@ -322,9 +322,11 @@ def _prune_moved_file_previews(owner):
         if id(workspace) in visited:
             continue
         visited.add(id(workspace))
-        if isinstance(getattr(workspace, "preview_tabs", None), list):
-            from controls.file_preview import _prune_deleted_preview_tabs
-            _prune_deleted_preview_tabs(workspace)
+        controller = getattr(workspace, "dual_preview", None)
+        for pane in controller.panes if controller is not None else [workspace]:
+            if isinstance(getattr(pane, "preview_tabs", None), list):
+                from controls.file_preview import _prune_deleted_preview_tabs
+                _prune_deleted_preview_tabs(pane)
 
 
 def on_list_copy(owner, _):

@@ -193,7 +193,7 @@ def _save_preview_position(owner):
         panels = getattr(owner, "pdf_page_panels", {})
         if not panels:
             return
-        axis = 1 if getattr(owner, "preview_vertical_view", False) else 0
+        axis = 1 if getattr(owner, "preview_vertical_view", True) else 0
         # Child positions are in scrolled client coordinates. Anchor to the
         # first page crossing the viewport edge, not the selected page.
         page_index, panel = next(
@@ -245,7 +245,7 @@ def _restore_preview_position(owner):
         scroller = owner.pdf_pages_panel
         origin = scroller.CalcUnscrolledPosition(panel.GetPosition())
         offsets = position["offset"]
-        vertical = getattr(owner, "preview_vertical_view", False)
+        vertical = getattr(owner, "preview_vertical_view", True)
         if vertical != position["vertical"]:
             # A different reading direction should still return to this page.
             offsets = (0, 0)
@@ -698,31 +698,41 @@ def _sync_preview_tab_for_path(owner, path):
 
 
 def _create_preview_orientation_button(parent, vertical=False):
-    """Draw two sheets along the requested axis using native toolbar colours."""
+    """Draw PDF pages and a bidirectional arrow along the paging axis."""
     bitmap = wx.Bitmap(16, 16)
     dc = wx.MemoryDC(bitmap)
     dc.SetBackground(wx.Brush(wx.SystemSettings.GetColour(wx.SYS_COLOUR_BTNFACE)))
     dc.Clear()
     dc.SetPen(wx.Pen(wx.SystemSettings.GetColour(wx.SYS_COLOUR_BTNTEXT)))
     dc.SetBrush(wx.Brush(wx.SystemSettings.GetColour(wx.SYS_COLOUR_WINDOW)))
-    sheets = ((5, 0, 6, 7), (5, 9, 6, 7)) if vertical else ((0, 3, 7, 10), (9, 3, 7, 10))
+    sheets = ((1, 0, 7, 7), (1, 9, 7, 7)) if vertical else ((0, 0, 7, 10), (9, 0, 7, 10))
     for x, y, width, height in sheets:
         dc.DrawRectangle(x, y, width, height)
         dc.DrawLine(x + width - 3, y, x + width - 3, y + 2)
         dc.DrawLine(x + width - 3, y + 2, x + width - 1, y + 2)
+    if vertical:
+        dc.DrawLine(12, 1, 12, 15)
+        for y, tip in ((4, 1), (12, 15)):
+            dc.DrawLine(9, y, 12, tip)
+            dc.DrawLine(15, y, 12, tip)
+    else:
+        dc.DrawLine(1, 13, 15, 13)
+        for x, tip in ((4, 1), (12, 15)):
+            dc.DrawLine(x, 10, tip, 13)
+            dc.DrawLine(x, 15, tip, 13)
     dc.SelectObject(wx.NullBitmap)
     button = wx.BitmapToggleButton(parent, wx.ID_ANY, bitmap, size=(24, 24))
     label = tr("preview_vertical_view" if vertical else "preview_horizontal_view")
     button.SetToolTip(label)
     button.SetName(label)
-    button.SetValue(not vertical)
+    button.SetValue(vertical)
     button.Enable(False)
     return button
 
 
 def _layout_pdf_pages(owner):
     """Reflow existing pages and insertion gaps without rebuilding the preview."""
-    vertical = getattr(owner, "preview_vertical_view", False)
+    vertical = getattr(owner, "preview_vertical_view", True)
     owner.pdf_pages_sizer.SetOrientation(wx.VERTICAL if vertical else wx.HORIZONTAL)
     page_sizes = [panel.GetBestSize() for panel in getattr(owner, "pdf_page_panels", {}).values()]
     cross_size = max((size.x if vertical else size.y for size in page_sizes), default=180)
@@ -741,19 +751,21 @@ def _set_preview_orientation(owner, vertical):
     owner.pdf_pages_panel.Scroll(0, 0)
 
 
-def build_file_preview_pane(owner, file_splitter):
+def build_file_preview_pane(owner, file_splitter, *, split=True, toolbar_parent=None):
     """Create and configure the file preview pane UI."""
     owner.preview_content_panel = wx.Panel(file_splitter)
     owner.filePreview = wx.Panel(owner.preview_content_panel, style=wx.BORDER_SUNKEN)
+    owner.preview_toolbar_panel = wx.Panel(toolbar_parent or owner.filePreview)
+    toolbar_panel = owner.preview_toolbar_panel
     owner.preview_toolbar = wx.BoxSizer(wx.HORIZONTAL)
     owner.preview_enabled = getattr(owner, "preview_enabled", True)
     owner.office_preview_enabled = getattr(owner, "office_preview_enabled", False)
 
-    owner.preview_checkbox = wx.CheckBox(owner.filePreview, label=tr("preview_checkbox_label"))
+    owner.preview_checkbox = wx.CheckBox(toolbar_panel, label=tr("preview_checkbox_label"))
     owner.preview_checkbox.SetValue(owner.preview_enabled)
     owner.preview_toolbar.Add(owner.preview_checkbox, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT | wx.RIGHT, 5)
 
-    owner.office_preview_checkbox = wx.CheckBox(owner.filePreview, label=tr("preview_ms_office_checkbox_label"))
+    owner.office_preview_checkbox = wx.CheckBox(toolbar_panel, label=tr("preview_ms_office_checkbox_label"))
     owner.office_preview_checkbox.SetValue(owner.office_preview_enabled)
     if hasattr(owner.office_preview_checkbox, "Enable"):
         owner.office_preview_checkbox.Enable(owner.preview_enabled)
@@ -764,20 +776,20 @@ def build_file_preview_pane(owner, file_splitter):
     icon_manager = owner.icon_manager
     owner.filePreview.icon_manager = icon_manager
 
-    owner.preview_import_from_file_btn = image_utils.create_bitmap_button(owner.filePreview, wx.ART_FILE_OPEN, tr("preview_import_button"), icon_size=preview_icon_size, button_size=preview_button_size)
+    owner.preview_import_from_file_btn = image_utils.create_bitmap_button(toolbar_panel, wx.ART_FILE_OPEN, tr("preview_import_button"), icon_size=preview_icon_size, button_size=preview_button_size)
     export_art_id = getattr(wx, "ART_FILE_SAVE_AS", wx.ART_FILE_SAVE)
-    owner.preview_export_pages_btn = image_utils.create_bitmap_button(owner.filePreview, export_art_id, tr("preview_export_pages_button"), icon_size=preview_icon_size, button_size=preview_button_size)
-    owner.preview_save_btn = image_utils.create_bitmap_button2(owner.filePreview, icon_manager, "save", tr("preview_save_button"), icon_size=preview_icon_size, button_size=preview_button_size)
-    owner.preview_cancel_btn = image_utils.create_bitmap_button2(owner.filePreview, icon_manager, "cancel", tr("preview_cancel_button"), icon_size=preview_icon_size, button_size=preview_button_size)
-    owner.preview_zoom_out_btn = image_utils.create_bitmap_button(owner.filePreview, wx.ART_MINUS, tr("preview_zoom_out_button"), icon_size=preview_icon_size, button_size=preview_button_size)
-    owner.preview_zoom_in_btn = image_utils.create_bitmap_button(owner.filePreview, wx.ART_PLUS, tr("preview_zoom_in_button"), icon_size=preview_icon_size, button_size=preview_button_size)
-    owner.preview_page_view_mode_btn = image_utils.create_bitmap_button(owner.filePreview, wx.ART_LIST_VIEW, tr("preview_show_mode"), icon_size=preview_icon_size, button_size=preview_button_size)
-    owner.preview_rotate_menu_btn = image_utils.create_bitmap_button2(owner.filePreview, icon_manager, "rotation", tr("preview_rotate_button"), icon_size=preview_icon_size, button_size=preview_button_size)
-    owner.preview_move_page_btn = image_utils.create_bitmap_button(owner.filePreview, wx.ART_GO_FORWARD, tr("preview_move_page_button"), icon_size=preview_icon_size, button_size=preview_button_size)
-    owner.preview_remove_page_btn = image_utils.create_bitmap_button2(owner.filePreview, icon_manager, "delete", tr("preview_remove_page_button"), icon_size=preview_icon_size, button_size=preview_button_size)
-    owner.preview_adjust_page_width_btn = image_utils.create_bitmap_button(owner.filePreview, wx.ART_REPORT_VIEW, tr("preview_adjust_page_width_button"), icon_size=preview_icon_size, button_size=preview_button_size)
-    owner.preview_optimize_btn = image_utils.create_bitmap_button2(owner.filePreview, icon_manager, "ok", tr("preview_optimize_button"), icon_size=preview_icon_size, button_size=preview_button_size)
-    owner.preview_load_all_btn = image_utils.create_bitmap_button2(owner.filePreview, icon_manager, "load_all", tr("preview_load_all_button"), icon_size=preview_icon_size, button_size=preview_button_size)
+    owner.preview_export_pages_btn = image_utils.create_bitmap_button(toolbar_panel, export_art_id, tr("preview_export_pages_button"), icon_size=preview_icon_size, button_size=preview_button_size)
+    owner.preview_save_btn = image_utils.create_bitmap_button2(toolbar_panel, icon_manager, "save", tr("preview_save_button"), icon_size=preview_icon_size, button_size=preview_button_size)
+    owner.preview_cancel_btn = image_utils.create_bitmap_button2(toolbar_panel, icon_manager, "cancel", tr("preview_cancel_button"), icon_size=preview_icon_size, button_size=preview_button_size)
+    owner.preview_zoom_out_btn = image_utils.create_bitmap_button(toolbar_panel, wx.ART_MINUS, tr("preview_zoom_out_button"), icon_size=preview_icon_size, button_size=preview_button_size)
+    owner.preview_zoom_in_btn = image_utils.create_bitmap_button(toolbar_panel, wx.ART_PLUS, tr("preview_zoom_in_button"), icon_size=preview_icon_size, button_size=preview_button_size)
+    owner.preview_page_view_mode_btn = image_utils.create_bitmap_button(toolbar_panel, wx.ART_LIST_VIEW, tr("preview_show_mode"), icon_size=preview_icon_size, button_size=preview_button_size)
+    owner.preview_rotate_menu_btn = image_utils.create_bitmap_button2(toolbar_panel, icon_manager, "rotation", tr("preview_rotate_button"), icon_size=preview_icon_size, button_size=preview_button_size)
+    owner.preview_move_page_btn = image_utils.create_bitmap_button(toolbar_panel, wx.ART_GO_FORWARD, tr("preview_move_page_button"), icon_size=preview_icon_size, button_size=preview_button_size)
+    owner.preview_remove_page_btn = image_utils.create_bitmap_button2(toolbar_panel, icon_manager, "delete", tr("preview_remove_page_button"), icon_size=preview_icon_size, button_size=preview_button_size)
+    owner.preview_adjust_page_width_btn = image_utils.create_bitmap_button(toolbar_panel, wx.ART_REPORT_VIEW, tr("preview_adjust_page_width_button"), icon_size=preview_icon_size, button_size=preview_button_size)
+    owner.preview_optimize_btn = image_utils.create_bitmap_button2(toolbar_panel, icon_manager, "ok", tr("preview_optimize_button"), icon_size=preview_icon_size, button_size=preview_button_size)
+    owner.preview_load_all_btn = image_utils.create_bitmap_button2(toolbar_panel, icon_manager, "load_all", tr("preview_load_all_button"), icon_size=preview_icon_size, button_size=preview_button_size)
 
     owner.preview_toolbar.Add(owner.preview_import_from_file_btn, 0, wx.RIGHT, 3)
     owner.preview_toolbar.Add(owner.preview_export_pages_btn, 0, wx.RIGHT, 3)
@@ -792,14 +804,30 @@ def build_file_preview_pane(owner, file_splitter):
     owner.preview_toolbar.Add(owner.preview_optimize_btn, 0, wx.RIGHT, 3)
     owner.preview_toolbar.Add(owner.preview_adjust_page_width_btn, 0, wx.RIGHT, 3)
     owner.preview_toolbar.Add(owner.preview_load_all_btn, 0, wx.RIGHT, 3)
-    owner.preview_vertical_view = getattr(owner, "preview_vertical_view", False)
-    owner.preview_horizontal_view_btn = _create_preview_orientation_button(owner.filePreview)
-    owner.preview_vertical_view_btn = _create_preview_orientation_button(owner.filePreview, vertical=True)
+    owner.preview_vertical_view = getattr(owner, "preview_vertical_view", True)
+    owner.preview_horizontal_view_btn = _create_preview_orientation_button(toolbar_panel)
+    owner.preview_vertical_view_btn = _create_preview_orientation_button(toolbar_panel, vertical=True)
     owner.preview_horizontal_view_btn.SetValue(not owner.preview_vertical_view)
     owner.preview_vertical_view_btn.SetValue(owner.preview_vertical_view)
     owner.preview_toolbar.AddStretchSpacer()
     owner.preview_toolbar.Add(owner.preview_horizontal_view_btn, 0, wx.RIGHT, 3)
     owner.preview_toolbar.Add(owner.preview_vertical_view_btn, 0, wx.RIGHT, 3)
+    bitmap = wx.Bitmap(16, 16)
+    dc = wx.MemoryDC(bitmap)
+    dc.SetBackground(wx.Brush(wx.SystemSettings.GetColour(wx.SYS_COLOUR_BTNFACE)))
+    dc.Clear()
+    dc.SetPen(wx.Pen(wx.SystemSettings.GetColour(wx.SYS_COLOUR_BTNTEXT)))
+    dc.SetBrush(wx.Brush(wx.SystemSettings.GetColour(wx.SYS_COLOUR_WINDOW)))
+    dc.DrawRectangle(0, 1, 7, 14)
+    dc.DrawRectangle(9, 1, 7, 14)
+    dc.SelectObject(wx.NullBitmap)
+    owner.preview_split_view_btn = wx.BitmapToggleButton(toolbar_panel, wx.ID_ANY, bitmap, size=(24, 24))
+    owner.preview_split_view_btn.SetToolTip(tr("preview_two_panels"))
+    owner.preview_split_view_btn.SetName(tr("preview_two_panels"))
+    owner.preview_toolbar.Add(owner.preview_split_view_btn, 0, wx.RIGHT, 3)
+    toolbar_sizer = wx.BoxSizer(wx.VERTICAL)
+    toolbar_sizer.Add(owner.preview_toolbar, 0, wx.EXPAND | wx.ALL, 5)
+    toolbar_panel.SetSizer(toolbar_sizer)
 
     owner.preview_save_btn.Enable(False)
     owner.preview_cancel_btn.Enable(False)
@@ -846,7 +874,8 @@ def build_file_preview_pane(owner, file_splitter):
     owner.preview_tab_pane.SetSizer(owner.preview_tab_sizer)
 
     preview_sizer = wx.BoxSizer(wx.VERTICAL)
-    preview_sizer.Add(owner.preview_toolbar, 0, wx.EXPAND | wx.ALL, 5)
+    if toolbar_parent is None:
+        preview_sizer.Add(toolbar_panel, 0, wx.EXPAND)
     preview_sizer.Add(owner.preview_text_search, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 5)
     preview_sizer.Add(owner.preview_text, 1, wx.EXPAND | wx.ALL, 5)
     preview_sizer.Add(owner.pdf_pages_panel, 1, wx.EXPAND | wx.ALL, 5)
@@ -860,8 +889,9 @@ def build_file_preview_pane(owner, file_splitter):
     owner.preview_content_panel.Layout()
 
     _ensure_preview_tab_state(owner)
-    top_pane = getattr(owner, "list_host_panel", owner.list)
-    file_splitter.SplitHorizontally(top_pane, owner.preview_content_panel, 400)
+    if split:
+        top_pane = getattr(owner, "list_host_panel", owner.list)
+        file_splitter.SplitHorizontally(top_pane, owner.preview_content_panel, 400)
 
 
 def bind_preview_events(owner):
@@ -976,7 +1006,7 @@ def get_scrolled_pdf_page_index(owner):
     panels = getattr(owner, "pdf_page_panels", {})
     if not panels:
         return 0
-    axis = 1 if getattr(owner, "preview_vertical_view", False) else 0
+    axis = 1 if getattr(owner, "preview_vertical_view", True) else 0
     return next(
         (index for index, panel in sorted(panels.items())
          if panel.GetPosition()[axis] + panel.GetSize()[axis] > 0),
@@ -2314,7 +2344,8 @@ def _get_preview_owner_from_event(event, fallback_owner=None):
         owner = owner.active_workspace
 
     while owner is not None and not hasattr(owner, "current_preview_path"):
-        owner = owner.GetParent() if hasattr(owner, "GetParent") else None
+        pane = getattr(owner, "_preview_panel_owner", None)
+        owner = pane if pane is not None else (owner.GetParent() if hasattr(owner, "GetParent") else None)
 
     # EVT_MENU events may come from menu/menu-item objects that are not in the window tree.
     if owner is None:
@@ -2326,7 +2357,7 @@ def _get_preview_owner_from_event(event, fallback_owner=None):
                 owner = top_level
                 break
 
-    return owner
+    return resolve_preview_owner(owner)
 
 
 
@@ -3642,4 +3673,12 @@ def on_preview_right_click(event):
 
 # Deferred callbacks must use the PDF buffers of their own explorer tab.
 from common.workspace_context import scope_owner_callbacks
+_preview_callback_names = [name for name, function in list(globals().items())
+                           if getattr(function, "__module__", None) == __name__
+                           and getattr(function, "__code__", None)
+                           and function.__code__.co_argcount
+                           and function.__code__.co_varnames[0] == "owner"
+                           and name not in {"build_file_preview_pane", "bind_preview_events"}]
 scope_owner_callbacks(globals())
+from controls.preview_panels import resolve_preview_owner, route_preview_callbacks
+route_preview_callbacks(globals(), _preview_callback_names)
