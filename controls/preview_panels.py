@@ -188,44 +188,6 @@ class PreviewPanels:
                 wx.SYS_COLOUR_HIGHLIGHT if highlighted else wx.SYS_COLOUR_BTNFACE))
             candidate.Refresh()
 
-    def merge_tabs(self, active, other):
-        """Move documents into the remaining pane without closing their edit buffers."""
-        from controls import file_preview
-        for pane in (active, other):
-            file_preview._save_preview_position(pane)
-        by_path = {file_preview._normalize_preview_path(tab.get("path")): tab
-                   for tab in active.preview_tabs}
-        moved_paths = set()
-        for tab in other.preview_tabs:
-            path = file_preview._normalize_preview_path(tab.get("path"))
-            if path in by_path:
-                # One heading per document; keep either pane's pin and prefer
-                # the visible pane's reading position when both show it.
-                by_path[path]["pinned"] = bool(by_path[path].get("pinned") or tab.get("pinned"))
-            else:
-                active.preview_tabs.append(tab)
-                by_path[path] = tab
-                moved_paths.add(path)
-        for name in ("_pdf_preview_positions", "_image_preview_positions"):
-            positions = getattr(active, name, {})
-            for path, position in getattr(other, name, {}).items():
-                if path in moved_paths or path not in positions:
-                    positions[path] = position
-            setattr(active, name, positions)
-            setattr(other, name, {})
-        other.preview_tabs = []
-        other.preview_active_tab_index = None
-        # This is a transfer, not a document close: no save/discard prompt and
-        # the workspace's unsaved PDF buffers remain available to the moved tabs.
-        other.current_preview_path = None
-        other.current_pdf_path = None
-        file_preview.close_office_preview(other, save_changes=False)
-        file_preview._clear_preview_content_state(other)
-        file_preview.clear_pdf_feed(other)
-        file_preview.update_preview_toolbar_visibility(other)
-        file_preview._render_preview_tab_bar(other)
-        file_preview._render_preview_tab_bar(active)
-
     def set_count(self, count, persist=True):
         count = 2 if count == 2 else 1
         if count != self.count:
@@ -238,7 +200,7 @@ class PreviewPanels:
                 self.sash = self.splitter.GetSashPosition()
                 active = self.workspace.active_preview_panel
                 other = next(pane for pane in self.panes if pane is not active)
-                self.merge_tabs(active, other)
+                # Hide the other pane without moving or closing its document tabs.
                 self.splitter.Unsplit(other)
             self.count = count
         for pane in self.panes:

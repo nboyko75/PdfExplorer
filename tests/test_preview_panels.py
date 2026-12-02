@@ -157,70 +157,85 @@ class PreviewPanelTests(unittest.TestCase):
         finally:
             menu.Destroy()
 
-    def test_collapse_combines_tabs_keeps_active_document_and_restores_sash(self):
+    def test_toggle_keeps_tabs_in_their_panels_and_restores_sash(self):
         self.open_both()
         self.controller.splitter.SetSashPosition(350)
         self.controller.on_sash(mock.Mock())
         self.left.pdf_pages_panel.Scroll(0, 12)
+        scroll = self.left.pdf_pages_panel.GetViewStart()
+        left_tabs, right_tabs = self.left.preview_tabs, self.right.preview_tabs
         self.controller.set_count(1)
         self.assertIs(self.controller.splitter.GetWindow1(), self.right)
         self.assertIs(self.workspace.active_preview_panel, self.right)
         self.assertFalse(self.left.IsShown())
         self.assertEqual(self.right.GetBackgroundColour(), wx.SystemSettings.GetColour(wx.SYS_COLOUR_BTNFACE))
-        self.assertEqual([tab["path"] for tab in self.right.preview_tabs], [self.paths[1], self.paths[0]])
+        self.assertEqual([tab["path"] for tab in self.right.preview_tabs], [self.paths[1]])
         self.assertEqual(self.right.preview_active_tab_index, 0)
-        self.assertEqual(len(self.right.preview_tab_pane.headings), 2)
-        self.assertEqual(self.left.preview_tabs, [])
-        self.assertIn(self.preview._normalize_preview_path(self.paths[0]), self.right._pdf_preview_positions)
+        self.assertEqual(len(self.right.preview_tab_pane.headings), 1)
+        self.assertIs(self.left.preview_tabs, left_tabs)
+        self.assertIs(self.right.preview_tabs, right_tabs)
         self.assertNotIn("preview_panel_count", self.saved)
         self.assertEqual(self.saved["preview_panels_sash"], 350)
         self.controller.set_count(2)
         self.assertIs(self.controller.splitter.GetWindow1(), self.left)
         self.assertIs(self.controller.splitter.GetWindow2(), self.right)
         self.assertEqual(self.controller.splitter.GetSashPosition(), 350)
-        self.assertIsNone(self.left.current_preview_path)
+        self.assertEqual(self.left.current_preview_path, self.paths[0])
+        self.assertEqual(self.left.pdf_pages_panel.GetViewStart(), scroll)
         self.assertEqual(self.right.current_preview_path, self.paths[1])
         self.assertEqual(self.right.GetBackgroundColour(), wx.SystemSettings.GetColour(wx.SYS_COLOUR_HIGHLIGHT))
 
-    def test_collapse_to_left_preserves_pins_positions_and_unsaved_documents(self):
+    def test_repeated_toggle_preserves_each_panels_order_pins_and_selected_tab(self):
         self.open_both()
         self.right.preview_tabs[0]["pinned"] = True
         self.right.show_file_preview(self.paths[2])
         self.right.preview_tabs[1]["pinned"] = True
+        self.preview._move_preview_tab(self.right, self.right.preview_tabs[1], 0)
         self.right.pdf_pages_panel.Scroll(0, 20)
+        right_tabs = list(self.right.preview_tabs)
+        scroll = self.right.pdf_pages_panel.GetViewStart()
         self.controller.activate(self.left)
-        # An old cached visit must not replace the transferred tab's position.
-        self.left._pdf_preview_positions[self.preview._normalize_preview_path(self.paths[2])] = {}
         self.workspace._pdf_session_bytes["unsaved-document"] = b"unchanged edit buffer"
         with mock.patch.object(self.preview, "confirm_preview_change") as confirm:
-            self.controller.set_count(1)
+            for _ in range(3):
+                self.controller.set_count(1)
+                self.controller.set_count(2)
         confirm.assert_not_called()
-        self.assertEqual([tab["path"] for tab in self.left.preview_tabs], self.paths)
-        self.assertEqual([tab["pinned"] for tab in self.left.preview_tabs], [False, True, True])
+        self.assertEqual([tab["path"] for tab in self.left.preview_tabs], [self.paths[0]])
+        self.assertEqual(self.right.preview_tabs, right_tabs)
+        self.assertEqual([tab["path"] for tab in self.right.preview_tabs], [self.paths[2], self.paths[1]])
+        self.assertEqual([tab["pinned"] for tab in self.right.preview_tabs], [True, True])
+        self.assertEqual(self.right.preview_active_tab_index, 0)
+        self.assertEqual(self.right.pdf_pages_panel.GetViewStart(), scroll)
         self.assertEqual(self.left.current_preview_path, self.paths[0])
         self.assertEqual(self.workspace._pdf_session_bytes["unsaved-document"], b"unchanged edit buffer")
-        self.assertEqual(len(self.left.preview_tab_pane.headings), 3)
-        self.assertTrue(self.preview._select_preview_tab(self.left, 2))
-        self.assertEqual(self.left.current_preview_path, self.paths[2])
-        self.assertGreater(self.left.pdf_pages_panel.GetViewStart()[1], 0)
+        self.assertEqual(len(self.left.preview_tab_pane.headings), 1)
+        self.assertEqual(len(self.right.preview_tab_pane.headings), 2)
+        self.assertEqual(self.right.current_preview_path, self.paths[2])
 
-    def test_merged_tab_closed_in_single_mode_does_not_return_after_toggling(self):
+    def test_changes_in_single_mode_do_not_change_hidden_panel_tabs(self):
         self.open_both()
         self.controller.set_count(1)
-        self.preview._close_preview_tab(self.right, 1)
+        self.preview._close_preview_tab(self.right, 0)
+        self.right.show_file_preview(self.paths[2])
         for _ in range(2):
             self.controller.set_count(2)
             self.controller.set_count(1)
-        self.assertEqual([tab["path"] for tab in self.right.preview_tabs], [self.paths[1]])
-        self.assertEqual(self.left.preview_tabs, [])
+        self.assertEqual([tab["path"] for tab in self.right.preview_tabs], [self.paths[2]])
+        self.assertEqual([tab["path"] for tab in self.left.preview_tabs], [self.paths[0]])
+        self.assertEqual(self.left.current_preview_path, self.paths[0])
 
-    def test_merge_deduplicates_same_document_and_preserves_pin(self):
+    def test_same_document_keeps_independent_tabs_and_pins_after_toggle(self):
         self.open_both()
         self.right.show_file_preview(self.paths[0])
         self.left.preview_tabs[0]["pinned"] = True
         self.controller.set_count(1)
+        self.controller.set_count(2)
+        self.assertEqual(len(self.left.preview_tabs), 1)
         self.assertEqual(len(self.right.preview_tabs), 1)
-        self.assertTrue(self.right.preview_tabs[0]["pinned"])
+        self.assertTrue(self.left.preview_tabs[0]["pinned"])
+        self.assertFalse(self.right.preview_tabs[0]["pinned"])
+        self.assertIsNot(self.left.preview_tabs[0], self.right.preview_tabs[0])
         self.assertEqual(self.right.current_preview_path, self.paths[0])
 
     def test_ukrainian_tooltip_is_unicode_on_creation_and_locale_refresh(self):
