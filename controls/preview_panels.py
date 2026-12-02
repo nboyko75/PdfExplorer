@@ -76,6 +76,7 @@ class PreviewPanel(wx.Panel):
         self.preview_content_panel.SetBackgroundColour(background)
         self.filePreview.SetBackgroundColour(background)
         self.preview_toolbar_panel._preview_panel_owner = self
+        self.preview_toolbar_panel.Bind(wx.EVT_MENU, self.on_toolbar_menu)
         sizer = wx.BoxSizer(wx.VERTICAL)
         sizer.Add(self.preview_content_panel, 1, wx.EXPAND | wx.ALL, self.FromDIP(2))
         self.SetSizer(sizer)
@@ -91,6 +92,16 @@ class PreviewPanel(wx.Panel):
 
     def on_preview_resize(self, event):
         type(self.workspace).on_preview_resize(self, event)
+
+    def on_toolbar_menu(self, event):
+        # The shared toolbar host is outside this pane's window ancestry.
+        # Forward popup commands to the pane where their handlers are bound.
+        source = event.GetEventObject()
+        try:
+            event.SetEventObject(self)
+            self.GetEventHandler().ProcessEvent(event)
+        finally:
+            event.SetEventObject(source)
 
     def set_pdf_page_view_mode(self, mode, refresh_preview=True):
         type(self.workspace).set_pdf_page_view_mode(self, mode, refresh_preview)

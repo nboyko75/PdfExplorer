@@ -106,6 +106,57 @@ class PreviewPanelTests(unittest.TestCase):
         self.assertEqual(self.left.pdf_page_view_mode, self.preview.PAGE_VIEW_MODE_2_WIDE)
         self.assertNotEqual(self.right.pdf_page_view_mode, self.left.pdf_page_view_mode)
 
+    def test_toolbar_rotation_popup_changes_pdf_and_rendered_page(self):
+        from common.workspace_context import workspace_scope
+        from file_operations import pdf_utils
+        self.open_both()
+        pane = self.right
+        self.preview.select_pdf_page(pane, pane.pdf_page_panels[0])
+        menu = wx.Menu()
+        items = self.preview.build_rotation_menu(pane, menu)
+        try:
+            for key, rotations in (
+                ("rotate_right_item", [90, 0, 0]),
+                ("rotate_left_item", [0, 0, 0]),
+                ("rotate_all_right_item", [90, 90, 90]),
+                ("rotate_all_left_item", [0, 0, 0]),
+            ):
+                with self.subTest(action=key):
+                    event = wx.CommandEvent(wx.wxEVT_MENU, items[key].GetId())
+                    event.SetEventObject(menu)
+                    # Match native PopupMenu dispatch through the toolbar button,
+                    # rather than sending directly to the pane's bound handler.
+                    pane.preview_rotate_menu_btn.GetEventHandler().ProcessEvent(event)
+                    with workspace_scope(self.workspace):
+                        with pdf_utils._open_pdf_document(self.paths[1]) as doc:
+                            self.assertEqual([page.rotation for page in doc], rotations)
+                        with pdf_utils._open_pdf_document(self.paths[0]) as doc:
+                            self.assertEqual([page.rotation for page in doc], [0, 0, 0])
+                    bitmap = pane.pdf_page_panels[0].GetChildren()[1].GetBitmap()
+                    self.assertEqual(bitmap.GetWidth() > bitmap.GetHeight(), rotations[0] == 90)
+                    self.assertIs(event.GetEventObject(), menu)
+            with workspace_scope(self.workspace):
+                self.assertTrue(pdf_utils.has_unsaved_pdf_changes(self.paths[1]))
+            with fitz.open(self.paths[1]) as doc:
+                self.assertEqual([page.rotation for page in doc], [0, 0, 0])
+        finally:
+            menu.Destroy()
+
+    def test_toolbar_popup_keeps_its_owner_when_another_panel_is_active(self):
+        self.open_both()
+        menu = wx.Menu()
+        items = self.preview.build_rotation_menu(self.left, menu)
+        self.preview.select_pdf_page(self.left, self.left.pdf_page_panels[0])
+        try:
+            event = wx.CommandEvent(wx.wxEVT_MENU, items["rotate_right_item"].GetId())
+            event.SetEventObject(menu)
+            with mock.patch.object(self.preview, "_rotate_selected_pdf_pages") as rotate:
+                self.left.preview_rotate_menu_btn.GetEventHandler().ProcessEvent(event)
+            rotate.assert_called_once_with(self.left, 90)
+            self.assertIs(self.workspace.active_preview_panel, self.right)
+        finally:
+            menu.Destroy()
+
     def test_collapse_combines_tabs_keeps_active_document_and_restores_sash(self):
         self.open_both()
         self.controller.splitter.SetSashPosition(350)
