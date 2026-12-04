@@ -1081,20 +1081,23 @@ class ExplorerWorkspace(PreviewWorkspaceMixin, wx.Panel):
             event.Skip()
             return
         self._last_preview_size = size
-        image_utils.refresh_image_preview_bitmap(self)
+        if not getattr(self, "preview_resize_refresh_pending", False):
+            self.preview_resize_refresh_pending = True
 
-        if is_pdf_file(self.current_preview_path):
-            if not getattr(self, "_pdf_preview_resize_refresh_pending", False):
-                self._pdf_preview_resize_refresh_pending = True
+            def _refresh_preview_after_resize():
+                if not self or self._closing_workspace:
+                    return
+                self.preview_resize_refresh_pending = False
+                if not self.IsShownOnScreen():
+                    return
+                # EVT_SIZE runs before the default handler sizes the children.
+                # Measure and center images only after their viewport is laid out.
+                self.filePreview.Layout()
+                image_utils.refresh_image_preview_bitmap(self)
+                if is_pdf_file(self.current_preview_path):
+                    file_preview.show_pdf_feed(self, self.current_preview_path)
 
-                def _refresh_pdf_preview_after_resize():
-                    if not self or self._closing_workspace:
-                        return
-                    self._pdf_preview_resize_refresh_pending = False
-                    if self.IsShownOnScreen() and is_pdf_file(self.current_preview_path):
-                        file_preview.show_pdf_feed(self, self.current_preview_path)
-
-                wx.CallAfter(_refresh_pdf_preview_after_resize)
+            wx.CallAfter(_refresh_preview_after_resize)
 
         event.Skip()
 

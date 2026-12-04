@@ -505,6 +505,11 @@ def _close_preview_tab(owner, tab_index):
         owner.preview_active_tab_index = None
         owner.current_preview_path = None
         _clear_preview_content_state(owner)
+        controller = getattr(owner, "dual_preview", None)
+        if (controller is not None and controller.count == 1
+                and not any(pane.preview_tabs for pane in controller.panes)):
+            # A fresh single-panel preview always starts on the left.
+            controller.activate(controller.panes[0])
         _render_preview_tab_bar(owner)
         update_page_buttons_state(owner)
         update_pdf_save_button_state(owner)
@@ -767,7 +772,9 @@ def build_file_preview_pane(owner, file_splitter, *, split=True, toolbar_parent=
     owner.preview_content_panel = wx.Panel(file_splitter)
     owner.filePreview = wx.Panel(owner.preview_content_panel, style=wx.BORDER_SUNKEN)
     owner.preview_toolbar_panel = wx.Panel(toolbar_parent or owner.filePreview)
-    toolbar_panel = owner.preview_toolbar_panel
+    # Reserve space for the layout buttons even when document tools overflow.
+    toolbar_panel = wx.Panel(owner.preview_toolbar_panel)
+    toolbar_panel.SetMinSize((1, 24))
     owner.preview_toolbar = wx.BoxSizer(wx.HORIZONTAL)
     owner.preview_enabled = getattr(owner, "preview_enabled", True)
     owner.office_preview_enabled = getattr(owner, "office_preview_enabled", False)
@@ -815,14 +822,17 @@ def build_file_preview_pane(owner, file_splitter, *, split=True, toolbar_parent=
     owner.preview_toolbar.Add(owner.preview_optimize_btn, 0, wx.RIGHT, 3)
     owner.preview_toolbar.Add(owner.preview_adjust_page_width_btn, 0, wx.RIGHT, 3)
     owner.preview_toolbar.Add(owner.preview_load_all_btn, 0, wx.RIGHT, 3)
+    toolbar_panel.SetSizer(owner.preview_toolbar)
+    toolbar_row = wx.BoxSizer(wx.HORIZONTAL)
+    toolbar_row.Add(toolbar_panel, 1, wx.EXPAND)
+    layout_panel = owner.preview_toolbar_panel
     owner.preview_vertical_view = getattr(owner, "preview_vertical_view", True)
-    owner.preview_horizontal_view_btn = _create_preview_orientation_button(toolbar_panel)
-    owner.preview_vertical_view_btn = _create_preview_orientation_button(toolbar_panel, vertical=True)
+    owner.preview_horizontal_view_btn = _create_preview_orientation_button(layout_panel)
+    owner.preview_vertical_view_btn = _create_preview_orientation_button(layout_panel, vertical=True)
     owner.preview_horizontal_view_btn.SetValue(not owner.preview_vertical_view)
     owner.preview_vertical_view_btn.SetValue(owner.preview_vertical_view)
-    owner.preview_toolbar.AddStretchSpacer()
-    owner.preview_toolbar.Add(owner.preview_horizontal_view_btn, 0, wx.RIGHT, 3)
-    owner.preview_toolbar.Add(owner.preview_vertical_view_btn, 0, wx.RIGHT, 3)
+    toolbar_row.Add(owner.preview_horizontal_view_btn, 0, wx.RIGHT, 3)
+    toolbar_row.Add(owner.preview_vertical_view_btn, 0, wx.RIGHT, 3)
     bitmap = wx.Bitmap(16, 16)
     dc = wx.MemoryDC(bitmap)
     dc.SetBackground(wx.Brush(wx.SystemSettings.GetColour(wx.SYS_COLOUR_BTNFACE)))
@@ -832,13 +842,13 @@ def build_file_preview_pane(owner, file_splitter, *, split=True, toolbar_parent=
     dc.DrawRectangle(0, 1, 7, 14)
     dc.DrawRectangle(9, 1, 7, 14)
     dc.SelectObject(wx.NullBitmap)
-    owner.preview_split_view_btn = wx.BitmapToggleButton(toolbar_panel, wx.ID_ANY, bitmap, size=(24, 24))
+    owner.preview_split_view_btn = wx.BitmapToggleButton(layout_panel, wx.ID_ANY, bitmap, size=(24, 24))
     owner.preview_split_view_btn.SetToolTip(tr("preview_two_panels"))
     owner.preview_split_view_btn.SetName(tr("preview_two_panels"))
-    owner.preview_toolbar.Add(owner.preview_split_view_btn, 0, wx.RIGHT, 3)
+    toolbar_row.Add(owner.preview_split_view_btn, 0, wx.RIGHT, 3)
     toolbar_sizer = wx.BoxSizer(wx.VERTICAL)
-    toolbar_sizer.Add(owner.preview_toolbar, 0, wx.EXPAND | wx.ALL, 5)
-    toolbar_panel.SetSizer(toolbar_sizer)
+    toolbar_sizer.Add(toolbar_row, 0, wx.EXPAND | wx.ALL, 5)
+    owner.preview_toolbar_panel.SetSizer(toolbar_sizer)
 
     owner.preview_save_btn.Enable(False)
     owner.preview_cancel_btn.Enable(False)
@@ -886,7 +896,7 @@ def build_file_preview_pane(owner, file_splitter, *, split=True, toolbar_parent=
 
     preview_sizer = wx.BoxSizer(wx.VERTICAL)
     if toolbar_parent is None:
-        preview_sizer.Add(toolbar_panel, 0, wx.EXPAND)
+        preview_sizer.Add(owner.preview_toolbar_panel, 0, wx.EXPAND)
     preview_sizer.Add(owner.preview_text_search, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 5)
     preview_sizer.Add(owner.preview_text, 1, wx.EXPAND | wx.ALL, 5)
     preview_sizer.Add(owner.pdf_pages_panel, 1, wx.EXPAND | wx.ALL, 5)

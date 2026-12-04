@@ -240,6 +240,8 @@ class PreviewPanels:
                 # Hide the other pane without moving or closing its document tabs.
                 self.splitter.Unsplit(other)
             self.count = count
+            if count == 2:
+                self.activate(self.panes[1])
         for pane in self.panes:
             pane.preview_split_view_btn.SetValue(count == 2)
         from controls import file_preview

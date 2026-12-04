@@ -57,10 +57,82 @@ class PreviewPanelTests(unittest.TestCase):
         set_active_workspace(None)
 
     def open_both(self):
-        self.controller.set_count(2)
         self.workspace.show_file_preview(self.paths[0])
+        self.controller.set_count(2)
         self.controller.activate(self.right)
         self.workspace.show_file_preview(self.paths[1])
+
+    def test_enabling_two_panels_keeps_document_left_and_activates_empty_right(self):
+        self.workspace.show_file_preview(self.paths[0])
+        button = self.left.preview_split_view_btn
+        button.SetValue(True)
+        event = wx.CommandEvent(wx.wxEVT_COMMAND_TOGGLEBUTTON_CLICKED)
+        event.SetEventObject(button)
+        button.GetEventHandler().ProcessEvent(event)
+        self.assertIs(self.workspace.active_preview_panel, self.right)
+        self.assertEqual(self.left.current_preview_path, self.paths[0])
+        self.assertIsNone(self.right.current_preview_path)
+        self.assertEqual(self.right.preview_tabs, [])
+        self.assertTrue(self.right.preview_toolbar_panel.IsShown())
+        self.assertEqual(self.right.GetBackgroundColour(), wx.SystemSettings.GetColour(wx.SYS_COLOUR_HIGHLIGHT))
+        self.workspace.show_file_preview(self.paths[1])
+        self.assertEqual(self.left.current_preview_path, self.paths[0])
+        self.assertEqual(self.right.current_preview_path, self.paths[1])
+
+    def test_layout_buttons_stay_inside_shared_toolbar_at_narrow_width(self):
+        self.workspace.show_file_preview(self.paths[0])
+        self.controller.container.SetSize((500, 400))
+        self.controller.container.Layout()
+        self.controller.set_count(2)
+        for pane in (self.left, self.right):
+            self.controller.activate(pane)
+            bounds = pane.preview_toolbar_panel.GetClientRect()
+            for name in ("horizontal_view", "vertical_view", "split_view"):
+                button = getattr(pane, f"preview_{name}_btn")
+                rect = wx.Rect(pane.preview_toolbar_panel.ScreenToClient(button.GetScreenPosition()), button.GetSize())
+                self.assertTrue(button.IsShown(), name)
+                self.assertGreaterEqual(rect.width, 24, name)
+                self.assertGreaterEqual(rect.height, 24, name)
+                self.assertTrue(bounds.Contains(rect), (name, bounds, rect))
+
+    def test_split_recenters_image_after_child_layout_and_activation_change(self):
+        path = Path(self.temp.name) / "image.png"
+        wx.Bitmap(80, 100).SaveFile(str(path), wx.BITMAP_TYPE_PNG)
+        self.workspace.show_file_preview(str(path))
+        original_width = self.left.pdf_preview_container.GetClientSize().width
+        callbacks = []
+        self.left._last_preview_size = None
+        with mock.patch.object(type(self.left), "IsShownOnScreen", return_value=True), \
+                mock.patch.object(self.main.wx, "CallAfter", side_effect=callbacks.append):
+            # wx sends the parent's size event before laying out its children.
+            self.left.on_preview_resize(mock.Mock())
+            self.controller.set_count(2)
+            for callback in callbacks:
+                callback()
+        viewport = self.left.pdf_preview_container.GetClientSize()
+        bitmap = self.left.pdf_preview.GetRect()
+        self.assertLess(viewport.width, original_width)
+        self.assertEqual(bitmap.x, (viewport.width - bitmap.width) // 2)
+        self.assertEqual(bitmap.y, (viewport.height - bitmap.height) // 2)
+        self.assertEqual(self.left.current_preview_path, str(path))
+
+    def test_close_all_in_single_mode_resets_next_document_to_left(self):
+        for close_order in ((self.left, self.right), (self.right, self.left)):
+            with self.subTest(first_closed=close_order[0] is self.left):
+                self.open_both()
+                self.controller.set_count(1)
+                for pane in close_order:
+                    self.preview._close_preview_tab(pane, 0)
+                self.assertIs(self.workspace.active_preview_panel, self.left)
+                self.assertIs(self.controller.splitter.GetWindow1(), self.left)
+                self.workspace.show_file_preview(self.paths[2])
+                self.controller.set_count(2)
+                self.assertEqual(self.left.current_preview_path, self.paths[2])
+                self.assertIsNone(self.right.current_preview_path)
+                self.assertEqual(self.right.preview_tabs, [])
+                self.assertIs(self.workspace.active_preview_panel, self.right)
+                self.controller.set_count(1)
+                self.preview._close_preview_tab(self.left, 0)
 
     def test_default_vertical_and_independent_documents_and_tabs(self):
         self.assertEqual(self.controller.count, 1)
@@ -509,6 +581,7 @@ class PreviewPanelTests(unittest.TestCase):
         event.SetEventObject(button)
         button.GetEventHandler().ProcessEvent(event)
         self.assertEqual(self.controller.count, 2)
+        self.controller.activate(self.left)
         self.workspace.show_file_preview(str(text_path))
         self.controller.activate(self.right)
         self.workspace.show_file_preview(str(image_path))
@@ -530,7 +603,7 @@ class PreviewPanelTests(unittest.TestCase):
     def test_deferred_resize_keeps_original_owner_after_activation_changes(self):
         self.open_both()
         self.left._last_preview_size = None
-        self.left._pdf_preview_resize_refresh_pending = False
+        self.left.preview_resize_refresh_pending = False
         callbacks = []
         with mock.patch.object(type(self.left), "IsShownOnScreen", return_value=True), \
                 mock.patch.object(self.main.wx, "CallAfter", side_effect=callbacks.append), \
