@@ -8,6 +8,7 @@ store/requirements-msix.txt
 build/
 dist/
 pdf/
+tmp/
 .pdf_explorer_settings.json
 .todo.txt
 pytest_print_check.txt

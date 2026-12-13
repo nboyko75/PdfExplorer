@@ -404,7 +404,7 @@ class ExplorerWorkspace(PreviewWorkspaceMixin, wx.Panel):
         self.doc_generator_item.Enable(bool(menu_utils.generator_selected_path(filelist.build_list_command_context(self, source="main"))))
         self.doc_import_item.Enable(is_pdf_preview)
         self.doc_import_scanner_item.Enable(is_pdf_preview)
-        self.doc_export_item.Enable(is_pdf_preview)
+        self.doc_export_item.Enable(is_pdf_preview or is_image_preview)
         self.doc_save_item.Enable((not is_office_preview) and (is_office_editing or (is_pdf_preview and file_preview.has_unsaved_pdf_changes(self.current_preview_path))))
         self.doc_cancel_item.Enable((not is_office_preview) and (is_office_editing or (is_pdf_preview and file_preview.has_unsaved_pdf_changes(self.current_preview_path))))
         self.doc_zoom_in_item.Enable(is_previewable)

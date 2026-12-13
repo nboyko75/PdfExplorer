@@ -291,7 +291,7 @@ TRANSLATIONS = {
     "preview_import_from_file_button": "ファイルからインポート",
 
     "preview_import_from_scanner_button": "スキャナーからインポート",
-    "preview_export_pages_button": "ページをエクスポート",
+    "preview_export_pages_button": "エクスポート",
     "import_pdf_dialog_title": "ファイルからPDFをインポート",
     "import_pdf_source_label": "元ファイル名",
     "import_pdf_browse_button": "参照...",
@@ -299,7 +299,7 @@ TRANSLATIONS = {
     "import_pdf_destination_label": "挿入先",
     "import_pdf_after_page": "ページの後",
     "import_pdf_source_required": "インポートするPDFファイルを選択してください。",
-    "export_pdf_pages_dialog_title": "ページをエクスポート",
+    "export_pdf_pages_dialog_title": "エクスポート",
     "export_pdf_page_numbers_label": "ページ番号",
     "export_pdf_file_name_label": "ファイル名",
     "export_pdf_file_name_required": "エクスポートするファイル名を入力してください。",

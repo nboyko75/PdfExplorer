@@ -291,7 +291,7 @@ TRANSLATIONS = {
     "preview_import_from_file_button": "파일에서 가져오기",
 
     "preview_import_from_scanner_button": "스캐너에서 가져오기",
-    "preview_export_pages_button": "페이지 내보내기",
+    "preview_export_pages_button": "내보내기",
     "import_pdf_dialog_title": "파일에서 PDF 가져오기",
     "import_pdf_source_label": "원본 파일 이름",
     "import_pdf_browse_button": "찾아보기...",
@@ -299,7 +299,7 @@ TRANSLATIONS = {
     "import_pdf_destination_label": "대상 위치",
     "import_pdf_after_page": "페이지 뒤에",
     "import_pdf_source_required": "가져올 PDF 파일을 선택하세요.",
-    "export_pdf_pages_dialog_title": "페이지 내보내기",
+    "export_pdf_pages_dialog_title": "내보내기",
     "export_pdf_page_numbers_label": "페이지 번호",
     "export_pdf_file_name_label": "파일 이름",
     "export_pdf_file_name_required": "내보낼 파일 이름을 입력하세요.",

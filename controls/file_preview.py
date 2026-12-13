@@ -1084,7 +1084,7 @@ def update_page_buttons_state(owner):
 
     owner.preview_rotate_menu_btn.Enable(is_pdf_preview or can_rotate_image)
     owner.preview_import_from_file_btn.Enable(can_act_on_pdf)
-    owner.preview_export_pages_btn.Enable(can_act_on_pdf)
+    owner.preview_export_pages_btn.Enable(is_pdf_preview or can_rotate_image)
     owner.preview_move_page_btn.Enable(is_pdf_preview)
     owner.preview_remove_page_btn.Enable(is_pdf_preview)
     owner.preview_adjust_page_width_btn.Enable(is_pdf_preview)
@@ -1184,7 +1184,7 @@ def update_preview_toolbar_visibility(owner, is_pdf=False, is_image=False):
     owner.preview_optimize_btn.Show(show_pdf_only)
     owner.preview_adjust_page_width_btn.Show(show_pdf_only)
     owner.preview_import_from_file_btn.Show(show_pdf_only)
-    owner.preview_export_pages_btn.Show(show_pdf_only)
+    owner.preview_export_pages_btn.Show(is_pdf or is_image or image_utils.can_preview_image(current_path))
     owner.preview_move_page_btn.Show(show_pdf_only)
     owner.preview_remove_page_btn.Show(show_pdf_only)
     owner.preview_page_view_mode_btn.Show(show_preview_layout)
@@ -1511,7 +1511,7 @@ def _build_import_export_menu(owner, menu):
         export_item.SetBitmap(export_bitmap)
 
     is_pdf_preview = is_pdf_file(owner.current_preview_path)
-    export_item.Enable(is_pdf_preview)
+    export_item.Enable(is_pdf_preview or image_utils.can_preview_image(owner.current_preview_path))
 
     owner.Bind(wx.EVT_MENU, on_preview_export_pages, export_item)
 
@@ -2785,7 +2785,7 @@ def _parse_page_numbers_input(text, page_count):
     return page_indices
 
 
-def _show_export_pages_dialog(owner, page_count):
+def _show_export_pages_dialog(owner, page_count, image_source=False):
     dialog = wx.Dialog(owner, title=tr("export_pdf_pages_dialog_title"), style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
     panel = wx.Panel(dialog)
 
@@ -2810,7 +2810,7 @@ def _show_export_pages_dialog(owner, page_count):
     browse_btn = wx.Button(panel, label=tr("import_pdf_browse_button"))
 
     def browse_for_output(_):
-        extensions = ['.pdf'] + sorted(IMAGE_EXTENSIONS)
+        extensions = ['.pdf'] if image_source else ['.pdf'] + sorted(IMAGE_EXTENSIONS)
         current_output = output_file_text.GetValue().strip()
         current_extension = os.path.splitext(current_output)[1].lower()
         file_dialog = wx.FileDialog(
@@ -2850,6 +2850,8 @@ def _show_export_pages_dialog(owner, page_count):
     root_sizer = wx.BoxSizer(wx.VERTICAL)
     root_sizer.Add(page_numbers_label, 0, wx.LEFT | wx.RIGHT | wx.TOP, 12)
     root_sizer.Add(page_numbers_text, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.TOP, 12)
+    page_numbers_label.Show(not image_source)
+    page_numbers_text.Show(not image_source)
     output_file_sizer = wx.BoxSizer(wx.HORIZONTAL)
     output_file_sizer.Add(output_file_text, 1, wx.RIGHT, 8)
     output_file_sizer.Add(browse_btn, 0)
@@ -2865,7 +2867,7 @@ def _show_export_pages_dialog(owner, page_count):
 
     def update_resolution_visibility(event=None):
         is_image = os.path.splitext(output_file_text.GetValue().strip())[1].lower() in IMAGE_EXTENSIONS
-        resolution_panel.Show(is_image)
+        resolution_panel.Show(is_image and not image_source)
         panel.Layout()
         dialog.Layout()
         minimum = dialog.GetSizer().CalcMin()
@@ -2879,15 +2881,17 @@ def _show_export_pages_dialog(owner, page_count):
     output_file_text.Bind(wx.EVT_TEXT, update_resolution_visibility)
     update_resolution_visibility()
 
+    focus_field = output_file_text if image_source else page_numbers_text
+
     def select_default_pages(event):
         if event.IsShown():
-            page_numbers_text.SetFocus()
-            page_numbers_text.SelectAll()
+            focus_field.SetFocus()
+            focus_field.SelectAll()
         event.Skip()
 
     dialog.Bind(wx.EVT_SHOW, select_default_pages)
-    page_numbers_text.SetFocus()
-    page_numbers_text.SelectAll()
+    focus_field.SetFocus()
+    focus_field.SelectAll()
     result = show_persistent_dialog(dialog, "export_pdf_pages_dialog_size")
     if result != wx.ID_OK:
         return None
@@ -3047,22 +3051,23 @@ def on_preview_import_from_scanner(event):
 
 def on_preview_export_pages(event):
     owner = _get_preview_owner_from_event(event)
-    if not owner or not is_pdf_file(owner.current_preview_path):
+    image_source = bool(owner and image_utils.can_preview_image(owner.current_preview_path))
+    if not owner or not (is_pdf_file(owner.current_preview_path) or image_source):
         wx.MessageBox(tr("no_preview_available"), tr("app_title"), wx.OK | wx.ICON_INFORMATION)
         return
 
     try:
-        page_count = get_pdf_page_count(owner.current_preview_path)
+        page_count = 1 if image_source else get_pdf_page_count(owner.current_preview_path)
     except Exception as exc:
         wx.MessageBox(str(exc), tr("app_title"), wx.OK | wx.ICON_ERROR)
         return
 
-    dialog_result = _show_export_pages_dialog(owner, page_count)
+    dialog_result = _show_export_pages_dialog(owner, page_count, image_source=image_source)
     if dialog_result is None:
         return
 
     try:
-        page_indices = _parse_page_numbers_input(dialog_result["page_numbers_value"], page_count)
+        page_indices = [0] if image_source else _parse_page_numbers_input(dialog_result["page_numbers_value"], page_count)
     except ValueError as exc:
         wx.MessageBox(str(exc), tr("app_title"), wx.OK | wx.ICON_INFORMATION)
         return
@@ -3077,6 +3082,8 @@ def on_preview_export_pages(event):
         if not extension:
             output_path += '.pdf'
             extension = '.pdf'
+        if image_source and extension != '.pdf':
+            raise ValueError(tr('export_unsupported_format'))
         if extension in IMAGE_EXTENSIONS:
             from file_operations.page_image_export import output_paths
             targets = output_paths(output_path, page_indices)
@@ -3090,7 +3097,9 @@ def on_preview_export_pages(event):
             if wx.MessageBox(message, tr('app_title'), wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION) != wx.YES:
                 return
         with owner.busy_cursor():
-            if extension in IMAGE_EXTENSIONS:
+            if image_source:
+                pdf_utils.export_image_to_pdf(owner.current_preview_path, output_path)
+            elif extension in IMAGE_EXTENSIONS:
                 export_page_images(owner.current_preview_path, page_indices, output_path, dpi=dialog_result["dpi"])
             else:
                 export_pdf_pages(owner.current_preview_path, page_indices, output_path)

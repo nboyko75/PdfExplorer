@@ -302,7 +302,7 @@ TRANSLATIONS = {
     "preview_import_from_file_button": "Importa da file",
 
     "preview_import_from_scanner_button": "Importa da scanner",
-    "preview_export_pages_button": "Esporta pagine",
+    "preview_export_pages_button": "Esporta",
     "import_pdf_dialog_title": "Importa PDF da file",
     "import_pdf_source_label": "Nome file sorgente",
     "import_pdf_browse_button": "Sfoglia...",
@@ -310,7 +310,7 @@ TRANSLATIONS = {
     "import_pdf_destination_label": "Destinazione",
     "import_pdf_after_page": "Dopo la pagina",
     "import_pdf_source_required": "Seleziona un file PDF da importare.",
-    "export_pdf_pages_dialog_title": "Esporta pagine",
+    "export_pdf_pages_dialog_title": "Esporta",
     "export_pdf_page_numbers_label": "Numeri di pagina",
     "export_pdf_file_name_label": "Nome file",
     "export_pdf_file_name_required": "Inserisci un nome file per l'esportazione.",

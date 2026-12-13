@@ -480,6 +480,33 @@ def export_page_images(path, page_indices, output_path, dpi=150):
         source_doc.close()
 
 
+def export_image_to_pdf(path, output_path):
+    """Export every image frame, retaining original pixels and dimensions."""
+    if fitz is None:
+        raise RuntimeError("PyMuPDF is not installed. PDF preview unavailable.")
+    if os.path.normcase(os.path.abspath(path)) == os.path.normcase(os.path.abspath(output_path)):
+        raise ValueError("Export target must be a different file.")
+    try:
+        source = fitz.open(path)
+    except (RuntimeError, ValueError):
+        # Pillow supports additional preview formats, including ICO and WebP.
+        import io
+        from PIL import Image, ImageSequence
+        with Image.open(path) as image, fitz.open() as document:
+            for frame in ImageSequence.Iterator(image):
+                buffer = io.BytesIO()
+                frame.save(buffer, format="PNG", dpi=frame.info.get("dpi", (96, 96)))
+                with fitz.open(stream=buffer.getvalue(), filetype="png") as source:
+                    with fitz.open(stream=source.convert_to_pdf(), filetype="pdf") as converted:
+                        document.insert_pdf(converted)
+            document.save(output_path, garbage=4, deflate=True)
+    else:
+        with source:
+            with fitz.open(stream=source.convert_to_pdf(), filetype="pdf") as document:
+                document.save(output_path, garbage=4, deflate=True)
+    return output_path
+
+
 def export_pdf_pages(path, page_indices, output_path):
     if fitz is None:
         raise RuntimeError("PyMuPDF is not installed. PDF preview unavailable.")

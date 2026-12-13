@@ -302,7 +302,7 @@ TRANSLATIONS = {
     "preview_import_from_file_button": "Импортировать из файла",
 
     "preview_import_from_scanner_button": "Импортировать со сканера",
-    "preview_export_pages_button": "Экспортировать страницы",
+    "preview_export_pages_button": "Экспорт",
     "import_pdf_dialog_title": "Импорт PDF из файла",
     "import_pdf_source_label": "Имя исходного файла",
     "import_pdf_browse_button": "Обзор...",
@@ -310,7 +310,7 @@ TRANSLATIONS = {
     "import_pdf_destination_label": "Назначение",
     "import_pdf_after_page": "После страницы",
     "import_pdf_source_required": "Выберите PDF файл для импорта.",
-    "export_pdf_pages_dialog_title": "Экспортировать страницы",
+    "export_pdf_pages_dialog_title": "Экспорт",
     "export_pdf_page_numbers_label": "Номера страниц",
     "export_pdf_file_name_label": "Имя файла",
     "export_pdf_file_name_required": "Введите имя файла для экспорта.",

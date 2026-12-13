@@ -291,7 +291,7 @@ TRANSLATIONS = {
     "preview_import_from_file_button": "从文件导入",
 
     "preview_import_from_scanner_button": "从扫描仪导入",
-    "preview_export_pages_button": "导出页面",
+    "preview_export_pages_button": "导出",
     "import_pdf_dialog_title": "从文件导入PDF",
     "import_pdf_source_label": "源文件名",
     "import_pdf_browse_button": "浏览...",
@@ -299,7 +299,7 @@ TRANSLATIONS = {
     "import_pdf_destination_label": "目标位置",
     "import_pdf_after_page": "在页面之后",
     "import_pdf_source_required": "请选择要导入的PDF文件。",
-    "export_pdf_pages_dialog_title": "导出页面",
+    "export_pdf_pages_dialog_title": "导出",
     "export_pdf_page_numbers_label": "页码",
     "export_pdf_file_name_label": "文件名",
     "export_pdf_file_name_required": "请输入导出文件名。",
