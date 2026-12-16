@@ -1,4 +1,5 @@
 TRANSLATIONS = {
+    'merge_unresolved_cells': 'Resolve these cells by choosing a value or keeping the original before saving:\n{cells}',
     "context_run_as_administrator": "Run as administrator",
     "preview_find_hint": "Find in preview (Ctrl+F)",
     "preview_find_previous": "Previous match (Shift+F3)",

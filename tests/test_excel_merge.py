@@ -19,6 +19,69 @@ def book(path, values, name='Sheet1'):
 
 
 class MergeTests(unittest.TestCase):
+    def test_conflict_numbers_use_destination_formats_without_changing_values(self):
+        base = book('template.xlsx', {(1, 1): 10})
+        values = [m.Cell(10), m.Cell(12.345, display_text='12.345'),
+                  m.Cell('=A2', True, result=0.25), m.Cell(True), m.Cell('text')]
+        conflict = m.Conflict('Sheet1', 1, 1, values, [], selected=1)
+        document, app = Mock(), Mock()
+        document.Worksheets.return_value.Cells.return_value.NumberFormat = '0.00%'
+        app.WorksheetFunction.Text.side_effect = ['1000.00%', '1234.50%', '25.00%']
+        with patch.object(m, 'open_book', return_value=document) as opened:
+            m.format_conflict_values(app, base, [conflict])
+        opened.assert_called_once_with(app, 'template.xlsx')
+        self.assertEqual([c.display_text for c in conflict.values[:3]],
+                         ['1000.00%', '1234.50%', '25.00%'])
+        self.assertEqual([c.key for c in conflict.values], [c.key for c in values])
+        self.assertEqual(conflict.selected, 1)
+        self.assertEqual(conflict.values[3:], values[3:])
+        self.assertEqual([c.args for c in app.WorksheetFunction.Text.call_args_list],
+                         [(10, '0.00%'), (12.345, '0.00%'), (0.25, '0.00%')])
+        document.Close.assert_called_once_with(False)
+
+    def test_unresolved_addresses_include_sheet_and_multiletter_column(self):
+        tree = ast.parse((ROOT/'controls/merge_documents.py').read_text())
+        cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'MergeDialog')
+        method = next(n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == 'update_conflicts')
+        table = ast.parse((ROOT/'common/sheet_table.py').read_text())
+        column = next(n for n in table.body if isinstance(n, ast.FunctionDef) and n.name == 'column_name')
+        scope = {'tr': lambda key, **kw: str(kw)}
+        exec(compile(ast.Module(body=[column, method], type_ignores=[]), 'conflicts', 'exec'), scope)
+        dialog = Mock(disposed=False)
+        dialog.conflicts = [m.Conflict("Year's totals", 42, 28, [], []),
+                            m.Conflict('Other', 3, 1, [], [], selected=0)]
+        scope['update_conflicts'](dialog)
+        message = dialog.unresolved_cells.ChangeValue.call_args.args[0]
+        self.assertIn("'Year''s totals'!AB42", message)
+        self.assertNotIn('Other', message)
+        dialog.unresolved_cells.Show.assert_called_once()
+        dialog.update_buttons.assert_called_once()
+
+    def test_resolving_last_conflict_clears_warning_and_enables_save(self):
+        tree = ast.parse((ROOT/'controls/merge_documents.py').read_text())
+        cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'MergeDialog')
+        method = next(n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == 'update_buttons')
+        scope = {}
+        exec(compile(ast.Module(body=[method], type_ignores=[]), 'buttons', 'exec'), scope)
+        dialog = Mock(busy=False, compared=True)
+        conflict = m.Conflict('Sheet1', 1, 1, [], [])
+        dialog.conflicts = [conflict]
+        scope['update_buttons'](dialog)
+        dialog.save_button.Enable.assert_called_with(False)
+        dialog.unresolved_cells.Hide.assert_not_called()
+        conflict.selected = 0
+        scope['update_buttons'](dialog)
+        dialog.save_button.Enable.assert_called_with(True)
+        dialog.unresolved_cells.Hide.assert_called_once()
+
+    def test_template_workbook_is_closed_if_number_formatting_fails(self):
+        document, app = Mock(), Mock()
+        app.WorksheetFunction.Text.side_effect = RuntimeError('format failed')
+        conflict = m.Conflict('Sheet1', 1, 1, [m.Cell(12.3)], [])
+        with patch.object(m, 'open_book', return_value=document), self.assertRaises(RuntimeError):
+            m.format_conflict_values(app, book('template.xlsx', {}), [conflict])
+        document.Close.assert_called_once_with(False)
+
     def test_backup_names_preserve_extensions_and_existing_copies(self):
         for extension in ('.doc', '.docx', '.docm', '.xls', '.xlsx', '.xlsm', '.xlsb'):
             with self.subTest(extension=extension), tempfile.TemporaryDirectory() as folder:
@@ -338,11 +401,13 @@ class MergeTests(unittest.TestCase):
         def excel():
             yield app
         with patch.object(m, 'excel_app', excel), patch.object(m, 'fingerprint', return_value=''), \
-             patch.object(m, 'read_book', return_value=formatted) as read:
+             patch.object(m, 'read_book', return_value=formatted) as read, \
+             patch.object(m, 'format_conflict_values') as format_values:
             dialog.add_structure_checkbox.GetValue.return_value = False
             scope['on_compare'](dialog, None)
             conflicts = dialog.run_job.call_args.args[0]()
         read.assert_called_once_with(app, 'checked.xlsx', load_first_style=False)
+        format_values.assert_called_once_with(app, dialog.base, conflicts)
         self.assertEqual(conflicts[0].sources, [[m.source_key('base.xlsx')], [m.source_key('checked.xlsx')]])
         self.assertEqual(conflicts[0].values[1].display_text, '2,50 €')
         self.assertEqual(dialog.source_colors, {m.source_key('base.xlsx'): (0, 0, 0),

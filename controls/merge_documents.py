@@ -16,7 +16,7 @@ from localization import tr
 from file_operations import excel_merge as engine
 from file_operations import word_merge
 from common.webview import create_webview
-from common.sheet_table import SheetTable, OverflowRenderer
+from common.sheet_table import SheetTable, OverflowRenderer, column_name
 from common.window_tools import load_settings, update_settings
 
 
@@ -206,6 +206,11 @@ class MergeDialog(wx.Dialog):
         self.progress.Hide()
         info_bar.Add(self.progress, 0, wx.ALIGN_CENTER_VERTICAL)
         outer.Add(info_bar, 0, wx.EXPAND | wx.ALL, 10)
+        self.unresolved_cells = wx.TextCtrl(
+            self, style=wx.TE_MULTILINE | wx.TE_READONLY, size=(-1, 64))
+        self.unresolved_cells.SetForegroundColour(wx.Colour(190, 0, 0))
+        self.unresolved_cells.Hide()
+        outer.Add(self.unresolved_cells, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
         self.progress_timer = wx.Timer(self)
         self.Bind(wx.EVT_TIMER, self.on_progress_timer, self.progress_timer)
         bar = wx.BoxSizer(wx.HORIZONTAL)
@@ -351,6 +356,10 @@ class MergeDialog(wx.Dialog):
             wx.CallAfter(self.resume_close)
 
     def update_buttons(self):
+        if not self.compared or not any(c.selected is None for c in self.conflicts):
+            if self.unresolved_cells.IsShown():
+                self.unresolved_cells.Hide()
+                self.Layout()
         self.search_button.Enable(not self.busy and self.base is not None)
         self.compare_button.Enable(not self.busy and bool(self.matches) and bool(self.files.GetCheckedItems()))
         self.save_button.Enable(not self.busy and self.compared and all(c.selected is not None for c in self.conflicts))
@@ -409,11 +418,13 @@ class MergeDialog(wx.Dialog):
             with engine.excel_app() as app:
                 formatted_books = [engine.read_book(app, book.path, load_first_style=False)
                                    for book in books]
-            if add_structure:
-                prepared, formatted_books = engine.prepare_structure(
-                    self.base, formatted_books, self.preview_dir.name)
-                return prepared, engine.conflicts_for(prepared, formatted_books, add_structure=True)
-            return engine.conflicts_for(self.base, formatted_books)
+                prepared = self.base
+                if add_structure:
+                    prepared, formatted_books = engine.prepare_structure(
+                        self.base, formatted_books, self.preview_dir.name)
+                conflicts = engine.conflicts_for(prepared, formatted_books, add_structure=add_structure)
+                engine.format_conflict_values(app, prepared, conflicts)
+                return (prepared, conflicts) if add_structure else conflicts
         def done(conflicts):
             if books != [self.matches[i][0] for i in self.files.GetCheckedItems()]:
                 self.on_checks(None)
@@ -620,8 +631,16 @@ class MergeDialog(wx.Dialog):
     def update_conflicts(self):
         if self.disposed:
             return
-        unresolved = sum(c.selected is None for c in self.conflicts)
-        self.status.SetLabel(tr('merge_conflicts', total=len(self.conflicts), count=unresolved))
+        unresolved = [c for c in self.conflicts if c.selected is None]
+        self.status.SetLabel(tr('merge_conflicts', total=len(self.conflicts), count=len(unresolved)))
+        if unresolved:
+            addresses = ["'" + c.sheet.replace("'", "''") + "'!" + column_name(c.col) + str(c.row)
+                         for c in unresolved]
+            message = tr('merge_unresolved_cells', cells=', '.join(addresses))
+            self.unresolved_cells.ChangeValue(message)
+            self.unresolved_cells.SetName(message)
+            self.unresolved_cells.Show()
+            self.Layout()
         self.update_buttons()
 
     def show_selected_book(self):

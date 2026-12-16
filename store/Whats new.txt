@@ -147,5 +147,6 @@ Implemented:
 
 1.0.15.0
 
+Added export imge to pdf function.
 
 

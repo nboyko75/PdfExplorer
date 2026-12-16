@@ -3,6 +3,7 @@ import os
 from typing import Dict
 
 DEFAULT_TRANSLATIONS: Dict[str, str] = {
+    'merge_unresolved_cells': 'Resolve these cells by choosing a value or keeping the original before saving:\n{cells}',
     "context_run_as_administrator": "Run as administrator",
     'merge_add_structure': "Add new rows / columns from merged files",
     'merge_structure_unsupported': "Added rows and columns require matching tables with separate, unmerged cells.",

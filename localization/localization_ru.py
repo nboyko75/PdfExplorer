@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 
 TRANSLATIONS = {
+    'merge_unresolved_cells': 'Чтобы сохранить файл, выберите значение или оставьте исходное в этих ячейках:\n{cells}',
     "context_run_as_administrator": "Запуск от имени администратора",
     "preview_find_hint": "Найти в предпросмотре (Ctrl+F)",
     "preview_find_previous": "Предыдущее совпадение (Shift+F3)",

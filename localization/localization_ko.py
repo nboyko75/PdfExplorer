@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 
 TRANSLATIONS = {
+    'merge_unresolved_cells': '저장하기 전에 다음 셀에서 값을 선택하거나 원래 값을 유지하세요:\n{cells}',
     "context_run_as_administrator": "관리자 권한으로 실행",
     "preview_find_hint": "미리 보기에서 찾기 (Ctrl+F)",
     "preview_find_previous": "이전 일치 항목 (Shift+F3)",

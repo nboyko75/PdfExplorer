@@ -213,6 +213,30 @@ def conflicts_for(base, others, add_structure=False):
     return conflicts
 
 
+def format_conflict_values(app, base, conflicts):
+    """Display numeric choices using the destination cell's Excel format."""
+    if not conflicts:
+        return
+    document = open_book(app, base.path)
+    sheet = cell = None
+    try:
+        for conflict in conflicts:
+            sheet = document.Worksheets(conflict.sheet)
+            cell = sheet.Cells(conflict.row, conflict.col)
+            number_format = cell.NumberFormat
+            values = []
+            for value in conflict.values:
+                number = value.result if value.formula else value.value
+                if isinstance(number, (int, float)) and not isinstance(number, bool):
+                    value = replace(value, display_text=str(
+                        app.WorksheetFunction.Text(number, number_format)))
+                values.append(value)
+            conflict.values = values
+    finally:
+        sheet = cell = None
+        document.Close(False)
+
+
 def prepare_structure(base, others, folder):
     """Create a review copy with inserted axes; the source files stay untouched."""
     aligned = [replace(book, sheets=dict(book.sheets)) for book in others]

@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 
 TRANSLATIONS = {
+    'merge_unresolved_cells': 'Antes de guardar, elija un valor o conserve el original en estas celdas:\n{cells}',
     "context_run_as_administrator": "Ejecutar como administrador",
     "preview_find_hint": "Buscar en la vista previa (Ctrl+F)",
     "preview_find_previous": "Coincidencia anterior (Mayús+F3)",

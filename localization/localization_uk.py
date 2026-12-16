@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 
 TRANSLATIONS = {
+    'merge_unresolved_cells': 'Щоб зберегти файл, виберіть значення або залиште початкове в цих клітинках:\n{cells}',
     "context_run_as_administrator": "Запустити від імені адміністратора",
     "preview_find_hint": "Знайти в попередньому перегляді (Ctrl+F)",
     "preview_find_previous": "Попередній збіг (Shift+F3)",
