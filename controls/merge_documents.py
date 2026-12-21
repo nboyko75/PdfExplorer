@@ -17,7 +17,9 @@ from file_operations import excel_merge as engine
 from file_operations import word_merge
 from common.webview import create_webview
 from common.sheet_table import SheetTable, OverflowRenderer, column_name
-from common.window_tools import load_settings, update_settings
+from common.window_tools import (
+    load_settings, update_settings, restore_control_geometry, save_control_geometry,
+)
 
 
 def error_text(exc):
@@ -209,6 +211,7 @@ class MergeDialog(wx.Dialog):
         info_bar.Add(self.unresolved_cells, 1, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 10)
         self.progress = wx.Gauge(self, range=1000, size=(180, 16))
         self.progress.Hide()
+        info_bar.AddStretchSpacer()
         info_bar.Add(self.progress, 0, wx.ALIGN_CENTER_VERTICAL)
         outer.Add(info_bar, 0, wx.EXPAND | wx.ALL, 10)
         self.progress_timer = wx.Timer(self)
@@ -236,7 +239,11 @@ class MergeDialog(wx.Dialog):
         self.files.Bind(wx.EVT_LIST_ITEM_SELECTED, self.on_select)
         self.notebook.Bind(wx.EVT_NOTEBOOK_PAGE_CHANGED, self.on_sheet_changed)
         self.update_buttons()
-        self.CentreOnParent()
+        restore_control_geometry(self, 'merge_dialog', (1150, 750), (800, 500),
+                                 settings=settings)
+        saved_position = settings.get('merge_dialog_position')
+        if not (isinstance(saved_position, list) and len(saved_position) == 2):
+            self.CentreOnParent()
         wx.CallAfter(self.run_job, self.load_initial, self.loaded, tr('merge_initializing'))
 
     def on_backup_checkbox(self, event):
@@ -793,6 +800,8 @@ class MergeDialog(wx.Dialog):
     def dispose(self):
         if self.disposed:
             return
+        if not self.IsIconized():
+            save_control_geometry(self, 'merge_dialog')
         self.disposed = True
         if getattr(self.owner, '_merge_dialog', None) is self:
             self.owner._merge_dialog = None

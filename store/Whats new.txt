@@ -148,5 +148,5 @@ Implemented:
 1.0.15.0
 
 Added export imge to pdf function.
-
-
+Updated the merge dialog: the prompt now appears in red, inline with the status info label. Long text is available in a tooltip.
+Added program source code files preview

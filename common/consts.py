@@ -109,11 +109,17 @@ VALID_PAGE_VIEW_MODES = FIXED_PAGE_VIEW_MODES | {PAGE_VIEW_MODE_MANUAL}
 HTML_EXTENSIONS = {".html", ".htm"}
 TEXT_FILE_EXTENSIONS = {
     ".txt", ".text", ".log", ".md", ".markdown", ".rst", ".csv", ".tsv",
-    ".py", ".pyw", ".pyx",
-    ".c", ".h", ".cpp", ".cc", ".cxx", ".hpp",
-    ".cs", ".vb", ".fs", ".fsx",
+    ".py", ".pyw", ".pyx", ".pyi", ".pxd", ".pxi",
+    ".c", ".h", ".cpp", ".cc", ".cxx", ".hpp", ".hh", ".hxx", ".inl", ".ipp", ".tpp",
+    ".cs", ".csx", ".vb", ".fs", ".fsi", ".fsx",
     ".java", ".kt", ".kts", ".scala",
+    # .ts and .mts are reserved for MPEG transport-stream video previews.
+    ".js", ".jsx", ".mjs", ".cjs", ".tsx", ".cts", ".vue", ".svelte",
+    ".css", ".scss", ".sass", ".less", ".xml", ".xsl", ".xslt", ".xaml",
     ".go", ".rs", ".swift", ".php", ".rb", ".pl", ".pm", ".lua", ".r", ".dart",
+    ".m", ".mm", ".pas", ".pp", ".dpr", ".asm", ".s", ".inc",
+    ".f", ".for", ".f90", ".f95", ".f03", ".f08", ".jl", ".groovy",
+    ".ex", ".exs", ".erl", ".hrl", ".hs", ".lhs", ".clj", ".cljs", ".cljc", ".edn",
     ".json", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf", ".config", ".properties", ".env", ".reg",
     ".bat", ".cmd", ".ps1", ".psm1", ".sh", ".bash", ".zsh", ".fish", ".vbs", ".vbe",
     ".sql", ".ddl", ".dml",
