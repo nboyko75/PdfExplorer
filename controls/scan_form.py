@@ -444,10 +444,24 @@ def on_scan_form(owner, selected_path=None):
             image_files = _acquire_scanned_image_files(scan_config)
             if not image_files:
                 return
-            output_path = _resolve_output_path_before_save(owner, output_path, scan_config["file_type_index"])
-            if output_path is None:
-                return
-            output_path = _save_scanned_pages(image_files, output_path, scan_config["file_type_index"])
+            file_type_index = scan_config["file_type_index"]
+            if file_type_index == 1 and scan_config.get("multiple_pages", False):
+                root, ext = os.path.splitext(_normalize_output_path(output_path, file_type_index))
+                outputs = [([image_file], f"{root}_{number}{ext}")
+                           for number, image_file in enumerate(image_files, start=1)]
+            else:
+                outputs = [(image_files, output_path)]
+
+            # Resolve every conflict before writing any pages, so Cancel aborts the save.
+            resolved_outputs = []
+            for pages, path in outputs:
+                path = _resolve_output_path_before_save(owner, path, file_type_index)
+                if path is None:
+                    return
+                resolved_outputs.append((pages, path))
+            saved_paths = [_save_scanned_pages(pages, path, file_type_index)
+                           for pages, path in resolved_outputs]
+            output_path = saved_paths[0]
             _refresh_after_scan(owner, output_path)
             if scan_config.get("open_after", False):
                 try:
@@ -455,7 +469,7 @@ def on_scan_form(owner, selected_path=None):
                 except Exception:
                     pass
             wx.MessageBox(
-                tr("scan_saved_message", output_path=output_path),
+                tr("scan_saved_message", output_path="\n".join(saved_paths)),
                 tr("scan"),
                 style=wx.OK | wx.ICON_INFORMATION,
             )
