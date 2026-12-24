@@ -51,7 +51,7 @@ class MergeTests(unittest.TestCase):
         dialog.conflicts = [m.Conflict("Year's totals", 42, 28, [], []),
                             m.Conflict('Other', 3, 1, [], [], selected=0)]
         scope['update_conflicts'](dialog)
-        message = dialog.unresolved_cells.ChangeValue.call_args.args[0]
+        message = dialog.unresolved_cells.SetLabel.call_args.args[0]
         self.assertIn("'Year''s totals'!AB42", message)
         self.assertNotIn('Other', message)
         dialog.unresolved_cells.Show.assert_called_once()
@@ -677,7 +677,7 @@ class MergeTests(unittest.TestCase):
                     self.assertEqual(base.sheets['s'].cells[1,1].value, 'new')
                 self.assertEqual(document.Close.call_count, 1 if fail else 2)
 
-    def test_save_colors_changed_cell_fonts_and_preserves_fill(self):
+    def test_save_colors_changed_cell_fill_and_preserves_fonts(self):
         for color in (None, (255, 255, 0), (18, 52, 86), (0, 0, 0)):
             with self.subTest(color=color), tempfile.TemporaryDirectory() as folder:
                 path = Path(folder) / 'original.xlsx'
@@ -701,13 +701,46 @@ class MergeTests(unittest.TestCase):
                 with patch.object(m, 'excel_app', app), patch.object(m, 'open_book', return_value=doc):
                     m.save_merge(base, conflicts, backup_original=False, change_color=color)
                 expected = 123 if color is None else color[0] | color[1] << 8 | color[2] << 16
-                self.assertEqual(cells[1].Font.Color, expected)
-                self.assertEqual(cells[2].Font.Color, expected)
+                self.assertEqual(cells[1].Interior.Color, expected)
+                self.assertEqual(cells[2].Interior.Color, 123)
                 self.assertEqual(cells[3].Font.Color, 123)
                 for cell in cells.values():
-                    self.assertEqual(cell.Interior.Color, 123)
-                    self.assertEqual(cell.Interior.Pattern, 9)
+                    self.assertEqual(cell.Font.Color, 123)
+                self.assertEqual(cells[1].Interior.Pattern, 9 if color is None else 1)
                 self.assertEqual(base.sheets['s'].styles_loaded, color is None)
+
+    def test_deletion_fill_retains_original_formula_and_font(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'original.xlsx'
+            path.write_bytes(b'original')
+            original = m.Cell('=1+2', True, result=3)
+            base = m.Book(str(path), m.fingerprint(path), {'s': m.Sheet({(1, 1): original})})
+            cell = Mock(HasArray=False, MergeCells=False)
+            cell.Font.Color = 123
+            sheet = Mock(ProtectContents=False)
+            sheet.Cells.return_value = cell
+            doc = Mock(ReadOnly=False)
+            doc.Worksheets.return_value = sheet
+            conflict = m.Conflict('s', 1, 1, [original, m.EMPTY], [], 1)
+            @contextmanager
+            def app():
+                yield object()
+            with patch.object(m, 'excel_app', app), patch.object(m, 'open_book', return_value=doc):
+                m.save_merge(base, [conflict], backup_original=False, deletion_color=(255, 192, 203))
+            self.assertEqual(cell.Formula, '=1+2')
+            self.assertEqual(cell.Font.Color, 123)
+            self.assertEqual(cell.Interior.Pattern, 1)
+            self.assertEqual(cell.Interior.Color, 255 | 192 << 8 | 203 << 16)
+            self.assertEqual(base.sheets['s'].cells[1, 1].key, original.key)
+
+    def test_deletions_are_opt_in_and_hidden_rows_are_excluded(self):
+        base = book('base', {(1, 1): 'old', (2, 1): 'hidden'})
+        other = book('other', {})
+        other.sheets['Sheet1'].hidden_rows.add(2)
+        self.assertEqual(m.conflicts_for(base, [other]), [])
+        conflicts = m.conflicts_for(base, [other], include_deletions=True)
+        self.assertEqual([(c.row, c.col) for c in conflicts], [(1, 1)])
+        self.assertIsNone(conflicts[0].values[1].value)
 
     def test_search_is_non_recursive_and_excludes_target_and_locks(self):
         with tempfile.TemporaryDirectory() as d:
@@ -1028,6 +1061,7 @@ class MergeTests(unittest.TestCase):
                 if (isinstance(node,ast.Constant) and isinstance(node.value,str)
                         and node.value.startswith(('merge_', 'word_merge_'))):
                     required.add(node.value)
+        required -= {'merge_dialog', 'merge_dialog_position'}  # Geometry settings, not labels.
         english = {}
         exec((ROOT/'localization/localization_en.py').read_text(encoding='utf-8'), english)
         def placeholders(text):

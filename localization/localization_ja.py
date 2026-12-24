@@ -24,6 +24,8 @@ TRANSLATIONS = {
     "context_properties": 'プロパティ',
     "properties_failed": '次の項目のプロパティを開けませんでした:\n{path}\n\n{error}',
     'merge_mark_changes': '変更箇所を色でマークする',
+    'merge_mark_deletions': '削除を色で表示',
+    'merge_deletion_color': '削除の色',
     'merge_change_color': '変更箇所の色',
     'menu_file': 'ファイル',
     'menu_navigation': 'ナビゲーション',

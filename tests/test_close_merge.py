@@ -44,7 +44,7 @@ class MergeCloseTests(unittest.TestCase):
         dialog.base = object()
         dialog.prepared_base = None
         dialog.conflicts = [SimpleNamespace(selected=1)]
-        for name in ('status', 'cancel_button', 'backup_checkbox', 'selected_change_color',
+        for name in ('status', 'cancel_button', 'backup_checkbox', 'selected_change_color', 'selected_deletion_color',
                      'update_conflicts', 'run_job', 'show_selected_book', 'load_initial',
                      'progress_timer', 'progress', 'Layout', 'update_buttons', 'EndModal', 'dispose'):
             setattr(dialog, name, Mock())

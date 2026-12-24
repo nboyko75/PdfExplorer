@@ -33,6 +33,47 @@ def table_document(grids, path='original.docx', irregular=()):
 
 
 class WordMergeTests(unittest.TestCase):
+    def test_cell_paragraph_count_changes_without_structure_option(self):
+        base = table_document([[['Header'], ['old'], ['old']]])
+        other = table_document([[['Header'], ['new\rsecond'], ['third\rfourth']]], 'other.docx')
+        conflicts, skipped = m.conflicts_for(base, [other])
+        self.assertFalse(skipped)
+        self.assertEqual([c.values for c in conflicts], [['old', 'new\rsecond'], ['old', 'third\rfourth']])
+
+    def test_deletion_marking_retains_removed_words(self):
+        self.assertEqual(m.marked_replacement('keep removed end', 'keep end', (255, 192, 203)),
+                         ('keep removed end', [(5, 13)]))
+        self.assertEqual(m.marked_replacement('removed', '', None), ('', []))
+        self.assertEqual(m.marked_replacement('removed', '', (255, 192, 203)), ('removed', [(0, 7)]))
+
+    def test_missing_middle_row_marks_only_deleted_row(self):
+        base = table_document([[['Header'], ['Removed'], ['Last']]])
+        other = table_document([[['Header'], ['Last']]], 'other.docx')
+        conflicts, skipped = m.conflicts_for(base, [other], include_deletions=True)
+        self.assertFalse(skipped)
+        self.assertEqual([c.values for c in conflicts], [['Removed', '']])
+
+    def test_save_deletion_retains_text_with_exact_pink_shading(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'original.docx'
+            path.write_bytes(b'original')
+            base = m.Document(str(path), m.fingerprint(path), 'removed\r')
+            conflict = m.Conflict(0, 7, ['removed', ''], [], 1)
+            area = Mock(Text='removed')
+            area.Font.Color = 123
+            doc = Mock(ReadOnly=False, ProtectionType=-1, TrackRevisions=False)
+            doc.Revisions.Count = 0
+            doc.Range.return_value = area
+            @contextmanager
+            def app():
+                yield object()
+            with patch.object(m, 'word_app', app), patch.object(m, 'open_document', return_value=doc), \
+                    patch.object(m, 'read_document', return_value=document('removed\r')):
+                m.save_merge(base, [conflict], backup_original=False, deletion_color=(255, 192, 203))
+            self.assertEqual(area.Text, 'removed')
+            self.assertEqual(area.Shading.BackgroundPatternColor, 255 | 192 << 8 | 203 << 16)
+            self.assertEqual(area.Font.Color, 123)
+
     def test_structure_option_keeps_text_changes_in_irregular_tables(self):
         base = table_document([[['Item', 'Color'], ['Car', 'Red']]], irregular=(0,))
         other = table_document([[['Item', 'Color'], ['Car', 'Blue']]], 'other.docx', (0,))

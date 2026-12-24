@@ -177,7 +177,7 @@ class MergeDialog(wx.Dialog):
         self.notebook.SetFont(wx.Font(10, wx.FONTFAMILY_SWISS, wx.FONTSTYLE_NORMAL,
                                       wx.FONTWEIGHT_NORMAL, faceName="Calibri"))
         right_sizer.Add(self.notebook, 1, wx.EXPAND)
-        mark_bar = wx.BoxSizer(wx.HORIZONTAL)
+        mark_bar = wx.WrapSizer(wx.HORIZONTAL)
         self.mark_changes_checkbox = wx.CheckBox(right, label=tr('merge_mark_changes'))
         self.mark_changes_checkbox.SetValue(bool(settings.get('merge_mark_changes', False)))
         color = settings.get('merge_change_color', [255, 255, 0])
@@ -192,6 +192,19 @@ class MergeDialog(wx.Dialog):
         self.change_color_picker.Bind(wx.EVT_COLOURPICKER_CHANGED, self.on_highlight_color)
         mark_bar.Add(self.mark_changes_checkbox, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
         mark_bar.Add(self.change_color_picker, 0, wx.ALIGN_CENTER_VERTICAL)
+        self.mark_deletions_checkbox = wx.CheckBox(right, label=tr('merge_mark_deletions'))
+        self.mark_deletions_checkbox.SetValue(bool(settings.get('merge_mark_deletions', False)))
+        color = settings.get('merge_deletion_color', [255, 192, 203])
+        if (not isinstance(color, (list, tuple)) or len(color) != 3
+                or any(type(c) is not int or not 0 <= c <= 255 for c in color)):
+            color = [255, 192, 203]
+        self.deletion_color_picker = wx.ColourPickerCtrl(right, colour=wx.Colour(*color))
+        self.deletion_color_picker.SetName(tr('merge_deletion_color'))
+        self.deletion_color_picker.SetToolTip(tr('merge_deletion_color'))
+        self.mark_deletions_checkbox.Bind(wx.EVT_CHECKBOX, self.on_mark_deletions)
+        self.deletion_color_picker.Bind(wx.EVT_COLOURPICKER_CHANGED, self.on_deletion_color)
+        mark_bar.Add(self.mark_deletions_checkbox, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT | wx.RIGHT, 8)
+        mark_bar.Add(self.deletion_color_picker, 0, wx.ALIGN_CENTER_VERTICAL)
         self.add_structure_checkbox = wx.CheckBox(right, label=tr('merge_add_structure'))
         self.add_structure_checkbox.SetValue(bool(settings.get('merge_add_structure', False)))
         self.add_structure_checkbox.Bind(wx.EVT_CHECKBOX, self.on_add_structure)
@@ -253,6 +266,22 @@ class MergeDialog(wx.Dialog):
         self.change_color_picker.Enable(not self.busy and self.mark_changes_checkbox.GetValue())
         if event is not None:
             update_settings({'merge_mark_changes': bool(self.mark_changes_checkbox.GetValue())})
+
+    def on_mark_deletions(self, event):
+        self.deletion_color_picker.Enable(not self.busy and self.mark_deletions_checkbox.GetValue())
+        if event is not None:
+            update_settings({'merge_mark_deletions': bool(self.mark_deletions_checkbox.GetValue())})
+            self.on_checks(event)
+
+    def on_deletion_color(self, event):
+        color = self.deletion_color_picker.GetColour()
+        update_settings({'merge_deletion_color': [color.Red(), color.Green(), color.Blue()]})
+
+    def selected_deletion_color(self):
+        if not self.mark_deletions_checkbox.GetValue():
+            return None
+        color = self.deletion_color_picker.GetColour()
+        return color.Red(), color.Green(), color.Blue()
 
     def on_add_structure(self, event):
         update_settings({'merge_add_structure': bool(self.add_structure_checkbox.GetValue())})
@@ -377,6 +406,8 @@ class MergeDialog(wx.Dialog):
         self.mark_changes_checkbox.Enable(not self.busy)
         self.add_structure_checkbox.Enable(not self.busy)
         self.on_mark_changes(None)
+        self.mark_deletions_checkbox.Enable(not self.busy)
+        self.on_mark_deletions(None)
 
     def on_search(self, event):
         self.prepared_base = None
@@ -408,6 +439,7 @@ class MergeDialog(wx.Dialog):
     def on_compare(self, event):
         self.on_checks(None)
         add_structure = self.add_structure_checkbox.GetValue()
+        include_deletions = self.mark_deletions_checkbox.GetValue()
         books = [self.matches[i][0] for i in self.files.GetCheckedItems()]
         # Read the displayed colors, so choice provenance matches the actual
         # rows even after a new search or a change in their ordering.
@@ -429,7 +461,7 @@ class MergeDialog(wx.Dialog):
                 if add_structure:
                     prepared, formatted_books = engine.prepare_structure(
                         self.base, formatted_books, self.preview_dir.name)
-                conflicts = engine.conflicts_for(prepared, formatted_books, add_structure=add_structure)
+                conflicts = engine.conflicts_for(prepared, formatted_books, add_structure=add_structure, include_deletions=include_deletions)
                 engine.format_conflict_values(app, prepared, conflicts)
                 return (prepared, conflicts) if add_structure else conflicts
         def done(conflicts):
@@ -714,6 +746,7 @@ class MergeDialog(wx.Dialog):
         self.saving = True
         backup = self.backup_checkbox.GetValue()
         change_color = self.selected_change_color()
+        deletion_color = self.selected_deletion_color()
         def done(result):
             if self.finish_save():
                 return
@@ -722,7 +755,7 @@ class MergeDialog(wx.Dialog):
         def save():
             try:
                 engine.save_merge(self.prepared_base or self.base, self.conflicts, backup_original=backup,
-                                  change_color=change_color)
+                                  change_color=change_color, deletion_color=deletion_color)
             except Exception:
                 wx.CallAfter(self.save_failed)
                 raise
@@ -951,6 +984,7 @@ class WordMergeDialog(MergeDialog):
     def on_compare(self, event):
         self.on_checks(None)
         add_structure = self.add_structure_checkbox.GetValue()
+        include_deletions = self.mark_deletions_checkbox.GetValue()
         documents = [self.matches[i][0] for i in self.files.GetCheckedItems()]
         token = uuid.uuid4().hex
         def task():
@@ -960,7 +994,7 @@ class WordMergeDialog(MergeDialog):
             prepared, sources = self.base, documents
             if add_structure:
                 prepared, sources = word_merge.prepare_structure(self.base, documents, self.preview_dir.name)
-            conflicts, skipped = word_merge.conflicts_for(prepared, sources, add_structure=add_structure)
+            conflicts, skipped = word_merge.conflicts_for(prepared, sources, add_structure=add_structure, include_deletions=include_deletions)
             preview = self.render_word(prepared, conflicts, token)
             return prepared, conflicts, skipped, preview
         def done(result):
@@ -998,12 +1032,13 @@ class WordMergeDialog(MergeDialog):
             return
         backup = self.backup_checkbox.GetValue()
         change_color = self.selected_change_color()
+        deletion_color = self.selected_deletion_color()
         self.saving = True
         self.cancel_button.Disable()
         def task():
             try:
                 word_merge.save_merge(self.prepared_base or self.base, self.conflicts, backup_original=backup,
-                                      change_color=change_color)
+                                      change_color=change_color, deletion_color=deletion_color)
             except Exception:
                 wx.CallAfter(self.save_failed)
                 raise

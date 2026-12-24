@@ -369,7 +369,7 @@ def touches_protected(document, start, end):
                for a, b in document.protected)
 
 
-def edits_for(base, other, add_structure=False):
+def edits_for(base, other, add_structure=False, include_deletions=False):
     """Align paragraphs first so insertions do not shift subsequent choices."""
     left, right = paragraphs(base.text), paragraphs(other.text)
     edits, skipped = [], 0
@@ -384,6 +384,13 @@ def edits_for(base, other, add_structure=False):
             if not CONTROL.search(value) and not touches_protected(base, start, start):
                 edits.append((start, start, value))
                 continue
+        if include_deletions and tag == 'delete':
+            for original in left[i:j]:
+                start = original.start()
+                end = original.end() - len(original.group()) + len(original.group().rstrip('\r\x07'))
+                if start < end and not touches_protected(base, start, end):
+                    edits.append((start, end, ''))
+            continue
         if tag != 'replace' or j - i != l - k:
             skipped += 1
             continue
@@ -415,12 +422,12 @@ def edits_for(base, other, add_structure=False):
     return edits, skipped
 
 
-def structured_edits_for(base, other):
+def structured_edits_for(base, other, add_structure=True, include_deletions=False):
     """Compare aligned cells independently, so added cells cannot shift choices."""
     if len(base.tables) != len(other.tables):
         # Without matching table boundaries, use paragraph/cell-marker anchors.
         # This reports unsupported table additions instead of dropping content.
-        return edits_for(base, other, add_structure=True)
+        return edits_for(base, other, add_structure=add_structure, include_deletions=include_deletions)
     edits, skipped = [], 0
     a_cursor = b_cursor = 0
     for left, right in zip(base.tables + [None], other.tables + [None]):
@@ -432,44 +439,58 @@ def structured_edits_for(base, other):
             protected = [(a-offset, b-offset) for a, b in model.protected]
             return Document(model.path, model.digest, model.text[start:end], protected)
         changes, count = edits_for(segment(base, a_cursor, a_end),
-                                   segment(other, b_cursor, b_end), add_structure=True)
+                                   segment(other, b_cursor, b_end), add_structure=add_structure, include_deletions=include_deletions)
         edits.extend((a+a_cursor, b+a_cursor, value) for a, b, value in changes)
         skipped += count
         if left is None:
             break
         if not left.cells or not right.cells:
             changes, count = edits_for(segment(base, left.start, left.end),
-                                       segment(other, right.start, right.end))
+                                       segment(other, right.start, right.end), include_deletions=include_deletions)
             edits.extend((a+left.start, b+left.start, value) for a, b, value in changes)
             skipped += count
             a_cursor, b_cursor = left.end, right.end
             continue
+        source_positions = {pos: pos for pos in left.cells}
+        if include_deletions and (left.rows, left.cols) != (right.rows, right.cols):
+            grids = [{pos: model.text[a:b] for pos, (a, b) in table.cells.items() if model.text[a:b]}
+                     for model, table in ((base, left), (other, right))]
+            axes = [(list(range(1, table.rows + 1)), list(range(1, table.cols + 1)))
+                    for table in (left, right)]
+            maps, _ = align_grids(grids, axes)
+            reverse = {(maps[1][0][r], maps[1][1][c]): (r, c) for r, c in right.cells}
+            source_positions = {pos: reverse.get((maps[0][0][pos[0]], maps[0][1][pos[1]]))
+                                for pos in left.cells}
         for pos, (start, end) in left.cells.items():
-            if pos not in right.cells:
-                continue  # A missing source row/column never deletes the original.
-            if left.spans.get(pos, (1, 1)) != right.spans.get(pos, (1, 1)):
+            source_pos = source_positions[pos]
+            if source_pos not in right.cells:
+                if include_deletions and not touches_protected(base, start, end) and not CONTROL.search(base.text[start:end].replace("\r", "")):
+                    edits.append((start, end, ''))
+                continue
+            if left.spans.get(pos, (1, 1)) != right.spans.get(source_pos, (1, 1)):
                 skipped += 1
                 continue
-            other_start, other_end = right.cells[pos]
+            other_start, other_end = right.cells[source_pos]
             value = other.text[other_start:other_end]
             if value == base.text[start:end]:
                 continue
-            if (CONTROL.search(value + base.text[start:end])
+            if (CONTROL.search((value + base.text[start:end]).replace("\r", ""))
                     or touches_protected(base, start, end)
                     or touches_protected(other, other_start, other_end)):
                 skipped += 1
             else:
                 edits.append((start, end, value))
-        skipped += sum(pos not in left.cells for pos in right.cells)
+        skipped += sum(pos not in source_positions.values() for pos in right.cells)
         a_cursor, b_cursor = left.end, right.end
     return edits, skipped
 
 
-def conflicts_for(base, others, add_structure=False):
+def conflicts_for(base, others, add_structure=False, include_deletions=False):
     proposals, skipped = [], []
     for other in others:
-        edits, count = (structured_edits_for(base, other) if add_structure
-                        else edits_for(base, other))
+        edits, count = (structured_edits_for(base, other, add_structure, include_deletions)
+                        if add_structure or (base.tables and other.tables)
+                        else edits_for(base, other, include_deletions=include_deletions))
         proposals.extend((start, end, value, source_key(other.path))
                          for start, end, value in edits)
         if count:
@@ -588,7 +609,24 @@ def render_preview(base, folder, conflicts=(), colors=None, labels=None, token='
     return output
 
 
-def save_merge(base, conflicts, backup_original=True, change_color=None):
+def marked_replacement(original, replacement, deletion_color):
+    """Keep deleted runs visible when deletion marking is enabled."""
+    if deletion_color is None:
+        return replacement, []
+    before, after = list(TOKEN.finditer(original)), list(TOKEN.finditer(replacement))
+    output, marks = '', []
+    for tag, i, j, k, l in SequenceMatcher(None, [t.group() for t in before],
+                                          [t.group() for t in after], autojunk=False).get_opcodes():
+        if tag == 'delete':
+            removed = ''.join(t.group() for t in before[i:j])
+            marks.append((len(output), len(output) + len(removed)))
+            output += removed
+        else:
+            output += ''.join(t.group() for t in after[k:l])
+    return output, marks
+
+
+def save_merge(base, conflicts, backup_original=True, change_color=None, deletion_color=None):
     if any(type(c.selected) is not int or not 0 <= c.selected < len(c.values) for c in conflicts):
         raise MergeError('merge_unresolved')
     if fingerprint(base.path) != base.digest:
@@ -602,13 +640,16 @@ def save_merge(base, conflicts, backup_original=True, change_color=None):
     for index, conflict in enumerate(changes):
         if (not 0 <= conflict.start <= conflict.end <= len(base.text) or
                 conflict.values[0] != base.text[conflict.start:conflict.end] or
-                CONTROL.search(conflict.values[0] + conflict.values[conflict.selected]) or
+                CONTROL.search((conflict.values[0] + conflict.values[conflict.selected]).replace(
+                    '\r', '' if any(a <= conflict.start <= conflict.end <= b
+                                     for table in base.tables for a, b in table.cells.values()) else '\r')) or
                 touches_protected(base, conflict.start, conflict.end) or
                 index and changes[index-1].end > conflict.start):
             raise MergeError('word_merge_protected')
     expected = base.text
     for conflict in reversed(changes):
-        expected = expected[:conflict.start] + conflict.values[conflict.selected] + expected[conflict.end:]
+        replacement, _ = marked_replacement(conflict.values[0], conflict.values[conflict.selected], deletion_color)
+        expected = expected[:conflict.start] + replacement + expected[conflict.end:]
     fd, temporary = tempfile.mkstemp(prefix='DocExplorer_merge_',
                                      suffix=os.path.splitext(base.path)[1], dir=os.path.dirname(target.path))
     os.close(fd)
@@ -622,7 +663,8 @@ def save_merge(base, conflicts, backup_original=True, change_color=None):
                 track = document.TrackRevisions
                 document.TrackRevisions = False
                 for conflict in reversed(changes):
-                    replacement = conflict.values[conflict.selected]
+                    replacement, deletions = marked_replacement(
+                        conflict.values[0], conflict.values[conflict.selected], deletion_color)
                     checked_range(document, base, conflict).Text = replacement
                     if change_color is not None and replacement:
                         # Explicit offsets cover insertions and UTF-16 characters.
@@ -632,6 +674,14 @@ def save_merge(base, conflicts, backup_original=True, change_color=None):
                         # Native highlighting can be changed/removed with Word's
                         # Text Highlight Color command. Preserve existing shading.
                         area.HighlightColorIndex = highlight_color_index(change_color)
+                        area = None
+                    for begin, end in deletions:
+                        start = word_offset(base.text, conflict.start)
+                        area = document.Range(start + word_offset(replacement, begin),
+                                              start + word_offset(replacement, end))
+                        red, green, blue = deletion_color
+                        area.Shading.BackgroundPatternColor = red | green << 8 | blue << 16
+                        area.HighlightColorIndex = 0
                         area = None
                 document.TrackRevisions = track
                 document.Save()

@@ -24,6 +24,8 @@ TRANSLATIONS = {
     "context_properties": 'Propiedades',
     "properties_failed": 'No se pudieron abrir las propiedades de:\n{path}\n\n{error}',
     'merge_mark_changes': 'Marcar cambios con color',
+    'merge_mark_deletions': 'Marcar eliminaciones con color',
+    'merge_deletion_color': 'Color de eliminación',
     'merge_change_color': 'Color de los cambios',
     'help_manual_missing': 'No se encontró el archivo de ayuda:\n{path}',
     'help_manual_viewer_unavailable': 'El visor HTML integrado no está disponible. Seleccione «Abrir en el navegador» para ver la ayuda.',

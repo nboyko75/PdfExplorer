@@ -22,6 +22,8 @@ TRANSLATIONS = {
     "context_properties": 'Properties',
     "properties_failed": 'Unable to open properties for:\n{path}\n\n{error}',
     'merge_mark_changes': 'Mark changes with color',
+    'merge_mark_deletions': 'Mark deletion with color',
+    'merge_deletion_color': 'Deletion color',
     'merge_change_color': 'Change color',
     'help_manual_missing': 'Help file was not found:\n{path}',
     'help_manual_viewer_unavailable': 'The embedded HTML viewer is unavailable. Select Open in browser to view Help.',

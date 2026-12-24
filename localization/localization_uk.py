@@ -24,6 +24,8 @@ TRANSLATIONS = {
     "context_properties": 'Властивості',
     "properties_failed": 'Не вдалося відкрити властивості:\n{path}\n\n{error}',
     'merge_mark_changes': 'Позначати зміни кольором',
+    'merge_mark_deletions': 'Позначати видалення кольором',
+    'merge_deletion_color': 'Колір видалення',
     'merge_change_color': 'Колір змін',
     'help_manual_missing': 'Файл довідки не знайдено:\n{path}',
     'help_manual_viewer_unavailable': 'Вбудований переглядач HTML недоступний. Натисніть «Відкрити в браузері», щоб переглянути довідку.',

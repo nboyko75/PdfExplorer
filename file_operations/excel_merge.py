@@ -180,12 +180,27 @@ def populated_rows(sheet):
             and cell.value is not None and cell.value != ''}
 
 
-def conflicts_for(base, others, add_structure=False):
+def conflicts_for(base, others, add_structure=False, include_deletions=False):
     conflicts = []
     for name, sheet in base.sheets.items():
         related = [book for book in others if name in book.sheets]
         original_rows = populated_rows(sheet)
         related_rows = {id(book): populated_rows(book.sheets[name]) for book in related}
+        deletion_positions = {}
+        if include_deletions:
+            for book in related:
+                other = book.sheets[name]
+                if sheet.rows and other.rows and (sheet.rows, sheet.cols) != (other.rows, other.cols):
+                    grids = [{pos: cell.key for pos, cell in model.cells.items() if not is_empty_display(cell)}
+                             for model in (sheet, other)]
+                    axes = [(list(range(1, model.rows + 1)), list(range(1, model.cols + 1)))
+                            for model in (sheet, other)]
+                    maps, _ = align_grids(grids, axes)
+                    reverse_rows = {v: k for k, v in maps[1][0].items()}
+                    reverse_cols = {v: k for k, v in maps[1][1].items()}
+                    deletion_positions[id(book)] = (
+                        {r: reverse_rows.get(v) for r, v in maps[0][0].items()},
+                        {c: reverse_cols.get(v) for c, v in maps[0][1].items()})
         positions = set(sheet.cells)
         for book in related:
             positions.update(book.sheets[name].cells)
@@ -196,10 +211,15 @@ def conflicts_for(base, others, add_structure=False):
             original = sheet.cells.get((row, col), EMPTY)
             values, sources = [original], [[source_key((base.original or base).path)]]
             for book in related:
-                if row not in related_rows[id(book)] or col in book.sheets[name].hidden_cols:
+                source_row, source_col = row, col
+                if id(book) in deletion_positions:
+                    rm, cm = deletion_positions[id(book)]
+                    source_row, source_col = rm.get(row), cm.get(col)
+                if (source_row in book.sheets[name].hidden_rows or source_col in book.sheets[name].hidden_cols
+                        or (not include_deletions and source_row not in related_rows[id(book)])):
                     continue
-                value = book.sheets[name].cells.get((row, col), EMPTY)
-                if is_empty_display(value):
+                value = book.sheets[name].cells.get((source_row, source_col), EMPTY)
+                if is_empty_display(value) and not (include_deletions and not is_empty_display(original)):
                     continue  # Only the original (first choice) may be empty.
                 index = next((i for i, item in enumerate(values) if item.key == value.key), None)
                 if index is None:
@@ -731,7 +751,7 @@ def search_books(path, base=None, cache=None, progress=None):
     return base, sorted(matches, key=lambda item: (-item[1], item[0].path.casefold())), skipped
 
 
-def save_merge(base, conflicts, backup_original=True, change_color=None):
+def save_merge(base, conflicts, backup_original=True, change_color=None, deletion_color=None):
     if any(c.selected is None for c in conflicts):
         raise MergeError('merge_unresolved')
     if fingerprint(base.path) != base.digest:
@@ -765,6 +785,9 @@ def save_merge(base, conflicts, backup_original=True, change_color=None):
                         if int(area.Row) != conflict.row or int(area.Column) != conflict.col:
                             raise MergeError('merge_protected', sheet=conflict.sheet)
                     value = conflict.values[conflict.selected]
+                    deleted = not value.formula and value.value in (None, '')
+                    if deleted and deletion_color is not None:
+                        value = conflict.values[0]
                     saved = coerce_numeric_string(value.value) if not value.formula else value.value
                     if value.formula:
                         # Do not introduce implicit external links from another workbook.
@@ -787,9 +810,11 @@ def save_merge(base, conflicts, backup_original=True, change_color=None):
                             cell.NumberFormat = old_format
                     else:
                         cell.Value2 = saved
-                    if change_color is not None:
-                        red, green, blue = change_color
-                        cell.Font.Color = red | (green << 8) | (blue << 16)
+                    color = deletion_color if deleted else change_color
+                    if color is not None:
+                        red, green, blue = color
+                        cell.Interior.Pattern = 1
+                        cell.Interior.Color = red | (green << 8) | (blue << 16)
                     persisted[conflict.sheet, conflict.row, conflict.col] = (cell.Formula if value.formula else saved)
                 document.Save()
             finally:
@@ -801,6 +826,8 @@ def save_merge(base, conflicts, backup_original=True, change_color=None):
             try:
                 for conflict in changes:
                     value = conflict.values[conflict.selected]
+                    if deletion_color is not None and not value.formula and value.value in (None, ''):
+                        value = conflict.values[0]
                     check = verified.Worksheets(conflict.sheet).Cells(conflict.row, conflict.col)
                     actual = check.Formula if value.formula else check.Value2
                     check = None
@@ -828,9 +855,11 @@ def save_merge(base, conflicts, backup_original=True, change_color=None):
         # Keep the in-memory original in step with the file for subsequent saves.
         for conflict in changes:
             model = base.sheets[conflict.sheet]
-            if change_color is not None:
+            if change_color is not None or deletion_color is not None:
                 model.styles_loaded = False
             value = conflict.values[conflict.selected]
+            if deletion_color is not None and not value.formula and value.value in (None, ''):
+                value = conflict.values[0]
             if not value.formula:
                 saved = persisted[conflict.sheet, conflict.row, conflict.col]
                 value = Cell(saved, display_text=value.display_text, result=saved)

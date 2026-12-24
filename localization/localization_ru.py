@@ -24,6 +24,8 @@ TRANSLATIONS = {
     "context_properties": 'Свойства',
     "properties_failed": 'Не удалось открыть свойства:\n{path}\n\n{error}',
     'merge_mark_changes': 'Отмечать изменения цветом',
+    'merge_mark_deletions': 'Отмечать удаление цветом',
+    'merge_deletion_color': 'Цвет удаления',
     'merge_change_color': 'Цвет изменений',
     'help_manual_missing': 'Файл справки не найден:\n{path}',
     'help_manual_viewer_unavailable': 'Встроенный просмотрщик HTML недоступен. Нажмите «Открыть в браузере» для просмотра справки.',

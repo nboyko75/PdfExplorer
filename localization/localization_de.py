@@ -24,6 +24,8 @@ TRANSLATIONS = {
     "context_properties": 'Eigenschaften',
     "properties_failed": 'Eigenschaften konnten nicht geöffnet werden:\n{path}\n\n{error}',
     'merge_mark_changes': 'Änderungen farbig markieren',
+    'merge_mark_deletions': 'Löschungen farbig markieren',
+    'merge_deletion_color': 'Farbe für Löschungen',
     'merge_change_color': 'Farbe für Änderungen',
     'help_manual_missing': 'Hilfedatei nicht gefunden:\n{path}',
     'help_manual_viewer_unavailable': 'Der integrierte HTML-Betrachter ist nicht verfügbar. Wählen Sie „Im Browser öffnen“, um die Hilfe anzuzeigen.',
