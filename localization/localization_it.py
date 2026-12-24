@@ -430,3 +430,5 @@ TRANSLATIONS.update({
     'generator_confirm_save': 'Salvare le modifiche al generatore prima di chiudere?\n\nSì: salvare il documento Word corrente.\nNo: chiudere e scartare le modifiche non salvate al documento Word.\nAnnulla: mantenere aperto il generatore.',
     'generator_expand': 'Espandi',
 })
+
+TRANSLATIONS['merge_next_conflict'] = 'Vai al conflitto successivo'

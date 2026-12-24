@@ -130,6 +130,7 @@ class MergeDialog(wx.Dialog):
         self.progress_lock = threading.Lock()
         self.progress_state = None
         self.conflicts = []
+        self.pending_conflict = None
         self.compared = False
         self.saved_changes = False
         self.busy = False
@@ -234,6 +235,9 @@ class MergeDialog(wx.Dialog):
         self.backup_checkbox.SetValue(bool(settings.get('merge_backup_original_file', True)))
         self.backup_checkbox.Bind(wx.EVT_CHECKBOX, self.on_backup_checkbox)
         bar.Add(self.backup_checkbox, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 12)
+        self.next_conflict_button = form_button(self, label=tr('merge_next_conflict'))
+        self.next_conflict_button.Bind(wx.EVT_BUTTON, self.on_next_conflict)
+        bar.Add(self.next_conflict_button, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 12)
         bar.AddStretchSpacer()
         self.search_button = form_button(self, label=tr('merge_search'))
         self.compare_button = form_button(self, label=tr('merge_compare'))
@@ -399,6 +403,7 @@ class MergeDialog(wx.Dialog):
         self.search_button.Enable(not self.busy and self.base is not None)
         self.compare_button.Enable(not self.busy and bool(self.matches) and bool(self.files.GetCheckedItems()))
         self.save_button.Enable(not self.busy and self.compared and all(c.selected is not None for c in self.conflicts))
+        self.next_conflict_button.Enable(not self.busy and self.compared and bool(self.conflicts))
         self.files.Enable(not self.busy)
         self.check_all.Enable(not self.busy)
         self.uncheck_all.Enable(not self.busy)
@@ -413,6 +418,7 @@ class MergeDialog(wx.Dialog):
         self.prepared_base = None
         self.compared = False
         self.conflicts = []
+        self.pending_conflict = None
         self.matches = []
         self.files.Clear()
         self.source_colors = {}
@@ -636,12 +642,51 @@ class MergeDialog(wx.Dialog):
                 if position is not None:
                     grid.SetGridCursor(*position)
                     grid.MakeCellVisible(*position)
+            if not failure:
+                self.focus_pending_conflict()
             wx.CallAfter(self.resume_close)
         wx.CallLater(1, batch)
 
     def select_preview(self, book, target=False):
         if book is not None:
             self.show_book(book, target)
+
+    def on_next_conflict(self, event):
+        if self.busy or not self.compared or not self.conflicts:
+            return
+        self.commit_pending_edits()
+        current = -1
+        page_index = self.notebook.GetSelection()
+        if page_index != wx.NOT_FOUND:
+            page = self.notebook.GetPage(page_index)
+            grid = page.grid
+            if grid is not None:
+                row, col = grid.GetTable().cell_position(grid.GetGridCursorRow(), grid.GetGridCursorCol())
+                current = next((i for i, c in enumerate(self.conflicts)
+                                if (c.sheet, c.row, c.col) == (page.sheet_name, row, col)), -1)
+        conflict = self.conflicts[(current + 1) % len(self.conflicts)]
+        self.pending_conflict = conflict
+        for index in range(self.notebook.GetPageCount()):
+            if self.notebook.GetPage(index).sheet_name == conflict.sheet:
+                self.notebook.SetSelection(index)
+                self.ensure_selected_sheet()
+                self.focus_pending_conflict()
+                break
+
+    def focus_pending_conflict(self):
+        conflict = self.pending_conflict
+        if self.disposed or self.busy or conflict is None:
+            return
+        page = self.notebook.GetPage(self.notebook.GetSelection())
+        if page.sheet_name != conflict.sheet or page.grid is None:
+            return
+        grid = page.grid
+        position = grid.GetTable().grid_position(conflict.row, conflict.col)
+        if position is not None:
+            self.pending_conflict = None
+            grid.MakeCellVisible(*position)
+            grid.SetFocus()
+            self.edit_cell(grid, *position)
 
     def on_cell_click(self, event):
         grid = event.GetEventObject()
@@ -702,6 +747,7 @@ class MergeDialog(wx.Dialog):
         self.prepared_base = None
         self.compared = False
         self.conflicts = []
+        self.pending_conflict = None
         # Keep the existing pages, scroll positions and loaded formatting.
         for index in range(self.notebook.GetPageCount()):
             grid = getattr(self.notebook.GetPage(index), 'grid', None)
@@ -766,6 +812,7 @@ class MergeDialog(wx.Dialog):
         self.saved_changes = True
         self.cancel_button.Enable()
         self.conflicts = []
+        self.pending_conflict = None
         self.prepared_base = None
         self.compared = False
         if self.close_after_save:
@@ -914,6 +961,24 @@ class WordMergeDialog(MergeDialog):
         super().update_buttons()
         if not getattr(self, 'word_preview_ready', False):
             self.save_button.Disable()
+            self.next_conflict_button.Disable()
+
+    def on_next_conflict(self, event):
+        if self.busy or not self.compared or not self.conflicts or not self.word_preview_ready:
+            return
+        self.word_view.SetFocus()
+        self.word_view.RunScript("""
+            (function() {
+                var choices = Array.from(document.querySelectorAll('.word-merge-choice'));
+                if (!choices.length) return;
+                var current = choices.findIndex(function(choice) {
+                    return Number(choice.dataset.conflict) === window.wordMergeFocusedConflict;
+                });
+                var next = choices[(current + 1) % choices.length];
+                next.scrollIntoView({block: 'center', inline: 'nearest'});
+                next.focus();
+            })();
+        """)
 
     def on_word_loaded(self, event):
         if self.disposed:
@@ -1014,6 +1079,7 @@ class WordMergeDialog(MergeDialog):
         had_comparison = self.compared
         self.compared = False
         self.conflicts = []
+        self.pending_conflict = None
         if had_comparison:
             self.show_selected_book()
         self.status.SetLabel(tr('merge_recompare'))

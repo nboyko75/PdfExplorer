@@ -343,3 +343,5 @@ TRANSLATIONS.update({
     'generator_confirm_save': 'Save changes to the generator before closing?\n\nYes: save the current Word document.\nNo: close and discard unsaved changes to the Word document.\nCancel: keep the generator open.',
     'generator_expand': 'Expand',
 })
+
+TRANSLATIONS['merge_next_conflict'] = 'Go to the next conflict'

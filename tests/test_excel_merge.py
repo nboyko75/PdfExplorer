@@ -19,6 +19,35 @@ def book(path, values, name='Sheet1'):
 
 
 class MergeTests(unittest.TestCase):
+    def test_next_conflict_switches_sheets_and_wraps(self):
+        tree = ast.parse((ROOT/'controls/merge_documents.py').read_text())
+        cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'MergeDialog')
+        methods = [n for n in cls.body if isinstance(n, ast.FunctionDef)
+                   and n.name in ('on_next_conflict', 'focus_pending_conflict')]
+        scope = {'wx': Mock(NOT_FOUND=-1)}
+        exec(compile(ast.Module(body=methods, type_ignores=[]), 'navigation', 'exec'), scope)
+        dialog = Mock(busy=False, disposed=False, compared=True)
+        dialog.conflicts = [m.Conflict('First', 2, 3, [], [], 1), m.Conflict('Second', 8, 4, [], [], 1)]
+        pages = [Mock(sheet_name='First'), Mock(sheet_name='Second')]
+        for page, conflict in zip(pages, dialog.conflicts):
+            page.grid.GetTable.return_value.cell_position.return_value = (conflict.row, conflict.col)
+            page.grid.GetTable.return_value.grid_position.return_value = (0, 0)
+        dialog.notebook.GetSelection.return_value = 0
+        dialog.notebook.GetPage.side_effect = lambda index: pages[index]
+        dialog.notebook.GetPageCount.return_value = 2
+        def select(index):
+            dialog.notebook.GetSelection.return_value = index
+        dialog.notebook.SetSelection.side_effect = select
+        dialog.focus_pending_conflict.side_effect = lambda: scope['focus_pending_conflict'](dialog)
+        scope['on_next_conflict'](dialog, None)
+        dialog.notebook.SetSelection.assert_called_with(1)
+        dialog.edit_cell.assert_called_with(pages[1].grid, 0, 0)
+        pages[1].grid.SetFocus.assert_called_once()
+        scope['on_next_conflict'](dialog, None)
+        dialog.notebook.SetSelection.assert_called_with(0)
+        dialog.edit_cell.assert_called_with(pages[0].grid, 0, 0)
+        self.assertIsNone(dialog.pending_conflict)
+
     def test_conflict_numbers_use_destination_formats_without_changing_values(self):
         base = book('template.xlsx', {(1, 1): 10})
         values = [m.Cell(10), m.Cell(12.345, display_text='12.345'),
@@ -68,11 +97,15 @@ class MergeTests(unittest.TestCase):
         dialog.conflicts = [conflict]
         scope['update_buttons'](dialog)
         dialog.save_button.Enable.assert_called_with(False)
+        dialog.next_conflict_button.Enable.assert_called_with(True)
         dialog.unresolved_cells.Hide.assert_not_called()
         conflict.selected = 0
         scope['update_buttons'](dialog)
         dialog.save_button.Enable.assert_called_with(True)
         dialog.unresolved_cells.Hide.assert_called_once()
+        dialog.conflicts = []
+        scope['update_buttons'](dialog)
+        dialog.next_conflict_button.Enable.assert_called_with(False)
 
     def test_template_workbook_is_closed_if_number_formatting_fails(self):
         document, app = Mock(), Mock()

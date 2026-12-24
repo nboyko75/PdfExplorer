@@ -419,3 +419,5 @@ TRANSLATIONS.update({
     'generator_confirm_save': '閉じる前にジェネレーターの変更を保存しますか？\n\nはい：現在の Word 文書を保存します。\nいいえ：Word 文書の未保存の変更を破棄して閉じます。\nキャンセル：ジェネレーターを開いたままにします。',
     'generator_expand': '展開',
 })
+
+TRANSLATIONS['merge_next_conflict'] = '次の競合へ移動'

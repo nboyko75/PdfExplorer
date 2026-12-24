@@ -419,3 +419,5 @@ TRANSLATIONS.update({
     'generator_confirm_save': '닫기 전에 생성기의 변경 사항을 저장하시겠습니까?\n\n예: 현재 Word 문서를 저장합니다.\n아니요: Word 문서의 저장되지 않은 변경 사항을 버리고 닫습니다.\n취소: 생성기를 열린 상태로 유지합니다.',
     'generator_expand': '확장',
 })
+
+TRANSLATIONS['merge_next_conflict'] = '다음 충돌로 이동'

@@ -551,6 +551,9 @@ def review_html(html, markers, conflicts, colors, labels, token):
     style = '<style>.word-merge-choice {font:inherit;box-sizing:border-box;max-width:100%;background:transparent;border:1px solid #b18a25;border-radius:3px;padding:1px 3px;}</style>'
     script = '''<script>
 document.querySelectorAll('.word-merge-choice').forEach(function(select) {
+    select.addEventListener('focus', function() {
+        window.wordMergeFocusedConflict = Number(select.dataset.conflict);
+    });
     function update() {
         var selected = select.options[select.selectedIndex];
         select.style.color = selected.style.color;

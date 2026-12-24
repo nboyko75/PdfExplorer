@@ -419,3 +419,5 @@ TRANSLATIONS.update({
     'generator_confirm_save': '关闭前保存生成器的更改吗？\n\n是：保存当前 Word 文档。\n否：关闭并放弃 Word 文档中未保存的更改。\n取消：保持生成器打开。',
     'generator_expand': '展开',
 })
+
+TRANSLATIONS['merge_next_conflict'] = '转到下一个冲突'
