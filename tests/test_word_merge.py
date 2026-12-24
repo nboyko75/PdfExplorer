@@ -63,6 +63,25 @@ class WordMergeTests(unittest.TestCase):
             doc.Range.return_value.Rows.Delete.assert_called_once_with()
             self.assertEqual(base.text, other.text)
 
+    def test_split_tables_with_different_grids_compare_all_cells(self):
+        base = table_document([[['Heading'], ['A', 'old'], ['B', 'keep'], ['C', 'old']]])
+        other = table_document([[['Heading'], ['A', 'new']], [['B', 'keep']], [['C', 'new']]], 'other.docx')
+        # Simulate redundant grid columns created by Word when splitting tables.
+        base.tables[0].cols = 4
+        base.tables[0].cells = {(r, c * 2): bounds for (r, c), bounds in base.tables[0].cells.items()}
+        for add_structure in (False, True):
+            conflicts, skipped = m.conflicts_for(base, [other], add_structure=add_structure, include_deletions=True)
+            self.assertFalse(skipped)
+            self.assertEqual([c.values for c in conflicts], [['old', 'new'], ['old', 'new']])
+            self.assertEqual(len(base.tables), 1)
+            self.assertEqual(len(other.tables), 3)
+
+    def test_split_table_normalization_rejects_intervening_content(self):
+        base = table_document([[['A'], ['B']]])
+        other = table_document([[['A']], [['B']]], 'other.docx')
+        other.tables[1].start += 1
+        self.assertIsNone(m.comparable_split_tables(base, other))
+
     def test_cell_paragraph_count_changes_without_structure_option(self):
         base = table_document([[['Header'], ['old'], ['old']]])
         other = table_document([[['Header'], ['new\rsecond'], ['third\rfourth']]], 'other.docx')

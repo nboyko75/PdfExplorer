@@ -403,7 +403,7 @@ class MergeDialog(wx.Dialog):
         self.search_button.Enable(not self.busy and self.base is not None)
         self.compare_button.Enable(not self.busy and bool(self.matches) and bool(self.files.GetCheckedItems()))
         self.save_button.Enable(not self.busy and self.compared and all(c.selected is not None for c in self.conflicts))
-        self.next_conflict_button.Enable(not self.busy and self.compared and bool(self.conflicts))
+        self.next_conflict_button.Enable(not self.busy and self.compared and any(c.selected is None for c in self.conflicts))
         self.files.Enable(not self.busy)
         self.check_all.Enable(not self.busy)
         self.uncheck_all.Enable(not self.busy)
@@ -664,7 +664,12 @@ class MergeDialog(wx.Dialog):
                 row, col = grid.GetTable().cell_position(grid.GetGridCursorRow(), grid.GetGridCursorCol())
                 current = next((i for i, c in enumerate(self.conflicts)
                                 if (c.sheet, c.row, c.col) == (page.sheet_name, row, col)), -1)
-        conflict = self.conflicts[(current + 1) % len(self.conflicts)]
+        conflict = next((self.conflicts[(current + step) % len(self.conflicts)]
+                         for step in range(1, len(self.conflicts) + 1)
+                         if self.conflicts[(current + step) % len(self.conflicts)].selected is None), None)
+        if conflict is None:
+            self.update_buttons()
+            return
         self.pending_conflict = conflict
         for index in range(self.notebook.GetPageCount()):
             if self.notebook.GetPage(index).sheet_name == conflict.sheet:
@@ -964,7 +969,7 @@ class WordMergeDialog(MergeDialog):
             self.next_conflict_button.Disable()
 
     def on_next_conflict(self, event):
-        if self.busy or not self.compared or not self.conflicts or not self.word_preview_ready:
+        if self.busy or not self.compared or not self.conflicts or not self.word_preview_ready or not any(c.selected is None for c in self.conflicts):
             return
         self.word_view.SetFocus()
         self.word_view.RunScript("""
@@ -974,7 +979,12 @@ class WordMergeDialog(MergeDialog):
                 var current = choices.findIndex(function(choice) {
                     return Number(choice.dataset.conflict) === window.wordMergeFocusedConflict;
                 });
-                var next = choices[(current + 1) % choices.length];
+                var next = null;
+                for (var step = 1; step <= choices.length; step++) {
+                    var candidate = choices[(current + step) % choices.length];
+                    if (candidate.value === '') { next = candidate; break; }
+                }
+                if (!next) return;
                 next.scrollIntoView({block: 'center', inline: 'nearest'});
                 next.focus();
             })();

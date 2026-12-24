@@ -422,8 +422,46 @@ def edits_for(base, other, add_structure=False, include_deletions=False):
     return edits, skipped
 
 
+def comparable_split_tables(base, other):
+    """Normalize equivalent row/cell sequences across blank table separators.
+
+    Word can split a table and rewrite its grid widths without changing its
+    physical cells. Only accept identical row shapes, with no vertical merges
+    or intervening content; other structural changes keep the normal checks.
+    """
+    if len(base.tables) == len(other.tables) or not base.tables or not other.tables:
+        return None
+
+    def normalize(model):
+        if any(not t.cells or any(span[0] != 1 for span in t.spans.values())
+               for t in model.tables):
+            return None
+        if any(model.text[a.end:b.start].strip()
+               for a, b in zip(model.tables, model.tables[1:])):
+            return None
+        cells, shape = {}, []
+        for table in model.tables:
+            for row in range(1, table.rows + 1):
+                bounds = [bounds for (r, col), bounds in sorted(table.cells.items()) if r == row]
+                if not bounds:
+                    return None
+                shape.append(len(bounds))
+                cells.update({(len(shape), col): value for col, value in enumerate(bounds, 1)})
+        table = Table(model.tables[0].start, model.tables[-1].end,
+                      len(shape), max(shape), cells)
+        return replace(model, tables=[table]), shape
+
+    left, right = normalize(base), normalize(other)
+    if left is None or right is None or left[1] != right[1]:
+        return None
+    return left[0], right[0]
+
+
 def structured_edits_for(base, other, add_structure=True, include_deletions=False):
     """Compare aligned cells independently, so added cells cannot shift choices."""
+    normalized = comparable_split_tables(base, other)
+    if normalized is not None:
+        base, other = normalized
     if len(base.tables) != len(other.tables):
         # Without matching table boundaries, use paragraph/cell-marker anchors.
         # This reports unsupported table additions instead of dropping content.

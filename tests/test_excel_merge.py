@@ -27,7 +27,7 @@ class MergeTests(unittest.TestCase):
         scope = {'wx': Mock(NOT_FOUND=-1)}
         exec(compile(ast.Module(body=methods, type_ignores=[]), 'navigation', 'exec'), scope)
         dialog = Mock(busy=False, disposed=False, compared=True)
-        dialog.conflicts = [m.Conflict('First', 2, 3, [], [], 1), m.Conflict('Second', 8, 4, [], [], 1)]
+        dialog.conflicts = [m.Conflict('First', 2, 3, [], [], None), m.Conflict('Second', 8, 4, [], [], None)]
         pages = [Mock(sheet_name='First'), Mock(sheet_name='Second')]
         for page, conflict in zip(pages, dialog.conflicts):
             page.grid.GetTable.return_value.cell_position.return_value = (conflict.row, conflict.col)
@@ -47,6 +47,13 @@ class MergeTests(unittest.TestCase):
         dialog.notebook.SetSelection.assert_called_with(0)
         dialog.edit_cell.assert_called_with(pages[0].grid, 0, 0)
         self.assertIsNone(dialog.pending_conflict)
+        dialog.conflicts[1].selected = 1
+        scope['on_next_conflict'](dialog, None)
+        dialog.notebook.SetSelection.assert_called_with(0)
+        dialog.conflicts[0].selected = 0
+        dialog.notebook.SetSelection.reset_mock()
+        scope['on_next_conflict'](dialog, None)
+        dialog.notebook.SetSelection.assert_not_called()
 
     def test_conflict_numbers_use_destination_formats_without_changing_values(self):
         base = book('template.xlsx', {(1, 1): 10})
@@ -102,6 +109,7 @@ class MergeTests(unittest.TestCase):
         conflict.selected = 0
         scope['update_buttons'](dialog)
         dialog.save_button.Enable.assert_called_with(True)
+        dialog.next_conflict_button.Enable.assert_called_with(False)
         dialog.unresolved_cells.Hide.assert_called_once()
         dialog.conflicts = []
         scope['update_buttons'](dialog)
