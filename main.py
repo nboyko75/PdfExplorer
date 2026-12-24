@@ -16,6 +16,7 @@ from localization import tr, load_locale, available_locales
 from common.window_tools import load_settings, update_settings, save_window_geometry, restore_window_geometry
 from controls.options_form import show_options_form
 from controls.splitter_utils import normalize_shortcuts_sash
+from controls.grip_splitter import GripSplitter
 import controls.tree_control as tree_control
 import common.drag_and_drop as drag_and_drop
 import controls.favorite_panel as favorite_panel
@@ -469,7 +470,7 @@ class ExplorerWorkspace(PreviewWorkspaceMixin, wx.Panel):
         toolbar.Add(self.hidden_chk, 0, wx.RIGHT | wx.ALIGN_CENTER_VERTICAL, 10)
 
         # ===== Split view =====
-        self.main_splitter = wx.SplitterWindow(panel)
+        self.main_splitter = GripSplitter(panel)
 
         self.favorite_splitter = wx.SplitterWindow(self.main_splitter)
         self.tree = wx.TreeCtrl(self.favorite_splitter, style=wx.TR_HAS_BUTTONS)
@@ -485,7 +486,7 @@ class ExplorerWorkspace(PreviewWorkspaceMixin, wx.Panel):
         self._apply_favorite_panel_position()
         self.main_splitter.SplitVertically(self.favorite_splitter, self.filePanel, 320)
 
-        self.fileSplitter = wx.SplitterWindow(self.filePanel)
+        self.fileSplitter = GripSplitter(self.filePanel)
 
         filelist.build_list_panel(self, self.fileSplitter)
 

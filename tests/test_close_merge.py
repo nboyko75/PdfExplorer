@@ -53,6 +53,23 @@ class MergeCloseTests(unittest.TestCase):
         dialog.IsModal = Mock(return_value=True)
         return dialog
 
+    def test_resolved_word_merge_can_save_without_ready_preview(self):
+        for selections in ([], [0], [1, 0]):
+            dialog = self.dialog(self.classes[1])
+            dialog.word_preview_ready = False
+            dialog.conflicts = [SimpleNamespace(selected=n) for n in selections]
+            dialog.on_save(None)
+            dialog.run_job.assert_called_once()
+            self.assertTrue(dialog.saving)
+
+    def test_unresolved_or_busy_word_merge_cannot_save(self):
+        for busy, selections in ((False, [None]), (True, [1])):
+            dialog = self.dialog(self.classes[1])
+            dialog.busy = busy
+            dialog.conflicts = [SimpleNamespace(selected=n) for n in selections]
+            dialog.on_save(None)
+            dialog.run_job.assert_not_called()
+
     def test_clean_or_rejected_changes_close_without_prompt(self):
         for selections in ([], [0], [0, 0]):
             dialog = self.dialog()
@@ -154,13 +171,14 @@ class MergeCloseTests(unittest.TestCase):
         self.wx.MessageDialog.assert_called_once()
         dialog.EndModal.assert_not_called()
 
-    def test_word_preview_not_ready_keeps_form_open(self):
+    def test_word_preview_not_ready_allows_save_before_close(self):
         self.wx.MessageDialog.return_value.ShowModal.return_value = self.wx.ID_YES
         dialog = self.dialog(self.classes[1])
         dialog.word_preview_ready = False
         dialog.on_cancel(None)
         dialog.EndModal.assert_not_called()
-        self.assertFalse(dialog.close_after_save)
+        dialog.run_job.assert_called_once()
+        self.assertTrue(dialog.close_after_save)
 
     def test_close_during_save_is_vetoed_without_another_prompt(self):
         dialog, event = self.dialog(), Mock()

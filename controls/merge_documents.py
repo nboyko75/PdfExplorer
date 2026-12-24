@@ -790,7 +790,7 @@ class MergeDialog(wx.Dialog):
 
     def on_save(self, event):
         self.commit_pending_edits()
-        if not self.compared or any(c.selected is None for c in self.conflicts):
+        if self.busy or not self.compared or any(c.selected is None for c in self.conflicts):
             self.update_conflicts()
             return
         self.cancel_button.Disable()
@@ -965,7 +965,6 @@ class WordMergeDialog(MergeDialog):
     def update_buttons(self):
         super().update_buttons()
         if not getattr(self, 'word_preview_ready', False):
-            self.save_button.Disable()
             self.next_conflict_button.Disable()
 
     def on_next_conflict(self, event):
@@ -1102,7 +1101,7 @@ class WordMergeDialog(MergeDialog):
             self.update_buttons()
 
     def on_save(self, event):
-        if (not getattr(self, 'word_preview_ready', False) or not self.compared
+        if (self.busy or not self.compared
                 or any(c.selected is None for c in self.conflicts)):
             self.update_conflicts()
             return
