@@ -518,7 +518,7 @@ def conflicts_for(base, others, add_structure=False, include_deletions=False):
                 sources.append([])
             sources[values.index(value)].append(source)
         conflicts.append(Conflict(start, end, values, sources,
-                                  1 if len(values) == 2 else None))
+                                  next((i for i in range(1, len(values)) if len(sources[i]) == 1), 1)))
     return conflicts, skipped
 
 
@@ -548,7 +548,7 @@ def review_html(html, markers, conflicts, colors, labels, token):
         if html.count(marker) != 1:
             raise MergeError('word_merge_preview_failed')
         html = html.replace(marker, select)
-    style = '<style>.word-merge-choice {font:inherit;box-sizing:border-box;max-width:100%;background:#fff7ce;border:1px solid #b18a25;border-radius:3px;padding:1px 3px;}</style>'
+    style = '<style>.word-merge-choice {font:inherit;box-sizing:border-box;max-width:100%;background:transparent;border:1px solid #b18a25;border-radius:3px;padding:1px 3px;}</style>'
     script = '''<script>
 document.querySelectorAll('.word-merge-choice').forEach(function(select) {
     function update() {
@@ -610,20 +610,39 @@ def render_preview(base, folder, conflicts=(), colors=None, labels=None, token='
 
 
 def marked_replacement(original, replacement, deletion_color):
-    """Keep deleted runs visible when deletion marking is enabled."""
-    if deletion_color is None:
-        return replacement, []
-    before, after = list(TOKEN.finditer(original)), list(TOKEN.finditer(replacement))
-    output, marks = '', []
-    for tag, i, j, k, l in SequenceMatcher(None, [t.group() for t in before],
-                                          [t.group() for t in after], autojunk=False).get_opcodes():
-        if tag == 'delete':
-            removed = ''.join(t.group() for t in before[i:j])
-            marks.append((len(output), len(output) + len(removed)))
-            output += removed
-        else:
-            output += ''.join(t.group() for t in after[k:l])
-    return output, marks
+    """Retain only complete deletions; partial text deletions stay removed."""
+    if deletion_color is not None and original and not replacement:
+        return original, [(0, len(original))]
+    return replacement, []
+
+
+def deletion_scope(base, conflict):
+    for table in base.tables:
+        for bounds in table.cells.values():
+            if bounds == (conflict.start, conflict.end):
+                return 'cell'
+    for paragraph in paragraphs(base.text):
+        if (paragraph.start() == conflict.start and
+                paragraph.end() - len(paragraph.group()) + len(paragraph.group().rstrip('\r\x07')) == conflict.end):
+            return 'paragraph'
+    return None
+
+
+def deleted_rows(base, changes):
+    """Find fully erased regular rows, including their end-of-cell markers."""
+    erased = {(c.start, c.end) for c in changes if not c.values[c.selected]}
+    rows = []
+    for table in base.tables:
+        if any(row_span > 1 for row_span, col_span in table.spans.values()):
+            continue
+        for row in range(1, table.rows + 1):
+            cells = [bounds for (r, col), bounds in table.cells.items() if r == row]
+            if cells and all(bounds in erased or bounds[0] == bounds[1] for bounds in cells) and any(bounds in erased for bounds in cells):
+                start = min(a for a, b in cells)
+                end = max(b for a, b in cells) + 2
+                if not touches_protected(base, start, end):
+                    rows.append((start, end))
+    return rows
 
 
 def save_merge(base, conflicts, backup_original=True, change_color=None, deletion_color=None):
@@ -646,10 +665,18 @@ def save_merge(base, conflicts, backup_original=True, change_color=None, deletio
                 touches_protected(base, conflict.start, conflict.end) or
                 index and changes[index-1].end > conflict.start):
             raise MergeError('word_merge_protected')
+    rows = deleted_rows(base, changes) if deletion_color is None else []
     expected = base.text
     for conflict in reversed(changes):
-        replacement, _ = marked_replacement(conflict.values[0], conflict.values[conflict.selected], deletion_color)
+        replacement, _ = marked_replacement(conflict.values[0], conflict.values[conflict.selected],
+                                            deletion_color if deletion_scope(base, conflict) else None)
         expected = expected[:conflict.start] + replacement + expected[conflict.end:]
+    for start, end in reversed(rows):
+        # Row deletions run after text edits; translate through preceding edits.
+        shift = sum(len(c.values[c.selected]) - (c.end - c.start) for c in changes if c.end <= start)
+        remaining = end - start + sum(len(c.values[c.selected]) - (c.end - c.start)
+                                      for c in changes if start <= c.start < end)
+        expected = expected[:start + shift] + expected[start + shift + remaining:]
     fd, temporary = tempfile.mkstemp(prefix='DocExplorer_merge_',
                                      suffix=os.path.splitext(base.path)[1], dir=os.path.dirname(target.path))
     os.close(fd)
@@ -664,9 +691,10 @@ def save_merge(base, conflicts, backup_original=True, change_color=None, deletio
                 document.TrackRevisions = False
                 for conflict in reversed(changes):
                     replacement, deletions = marked_replacement(
-                        conflict.values[0], conflict.values[conflict.selected], deletion_color)
+                        conflict.values[0], conflict.values[conflict.selected],
+                        deletion_color if deletion_scope(base, conflict) else None)
                     checked_range(document, base, conflict).Text = replacement
-                    if change_color is not None and replacement:
+                    if change_color is not None and replacement and not deletions:
                         # Explicit offsets cover insertions and UTF-16 characters.
                         # Deletions leave no text to color.
                         start = word_offset(base.text, conflict.start)
@@ -680,9 +708,17 @@ def save_merge(base, conflicts, backup_original=True, change_color=None, deletio
                         area = document.Range(start + word_offset(replacement, begin),
                                               start + word_offset(replacement, end))
                         red, green, blue = deletion_color
+                        scope = deletion_scope(base, conflict)
+                        area = area.Cells.Item(1).Range if scope == 'cell' else area.Paragraphs.Item(1).Range
                         area.Shading.BackgroundPatternColor = red | green << 8 | blue << 16
                         area.HighlightColorIndex = 0
                         area = None
+                for start, end in reversed(rows):
+                    shift = sum(word_offset(c.values[c.selected], len(c.values[c.selected])) -
+                                (word_offset(base.text, c.end) - word_offset(base.text, c.start))
+                                for c in changes if c.end <= start)
+                    position = word_offset(base.text, start) + shift
+                    document.Range(position, position).Rows.Delete()
                 document.TrackRevisions = track
                 document.Save()
             finally:

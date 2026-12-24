@@ -33,6 +33,36 @@ def table_document(grids, path='original.docx', irregular=()):
 
 
 class WordMergeTests(unittest.TestCase):
+    def test_unique_alternative_is_preferred_over_shared_value(self):
+        base = document('old\r')
+        others = [document(value + '\r', str(i)) for i, value in enumerate(['shared', 'shared', 'unique'])]
+        conflicts, _ = m.conflicts_for(base, others)
+        self.assertEqual(conflicts[0].values[conflicts[0].selected], 'unique')
+
+    def test_partial_deletion_has_no_structural_scope(self):
+        base = document('keep removed end\r')
+        self.assertIsNone(m.deletion_scope(base, m.Conflict(5, 13, ['removed ', ''], [], 1)))
+
+    def test_save_removes_complete_table_row_without_prompt(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'original.docx'
+            path.write_bytes(b'original')
+            base = table_document([[['Header'], ['Removed'], ['Last']]], str(path))
+            base.digest = m.fingerprint(path)
+            other = table_document([[['Header'], ['Last']]], 'other.docx')
+            conflicts, _ = m.conflicts_for(base, [other], include_deletions=True)
+            doc = Mock(ReadOnly=False, ProtectionType=-1, TrackRevisions=False)
+            doc.Revisions.Count = 0
+            @contextmanager
+            def app():
+                yield object()
+            with patch.object(m, 'word_app', app), patch.object(m, 'open_document', return_value=doc), \
+                    patch.object(m, 'checked_range', return_value=Mock(Text='Removed')), \
+                    patch.object(m, 'read_document', return_value=other):
+                m.save_merge(base, conflicts, backup_original=False)
+            doc.Range.return_value.Rows.Delete.assert_called_once_with()
+            self.assertEqual(base.text, other.text)
+
     def test_cell_paragraph_count_changes_without_structure_option(self):
         base = table_document([[['Header'], ['old'], ['old']]])
         other = table_document([[['Header'], ['new\rsecond'], ['third\rfourth']]], 'other.docx')
@@ -40,9 +70,9 @@ class WordMergeTests(unittest.TestCase):
         self.assertFalse(skipped)
         self.assertEqual([c.values for c in conflicts], [['old', 'new\rsecond'], ['old', 'third\rfourth']])
 
-    def test_deletion_marking_retains_removed_words(self):
+    def test_deletion_marking_does_not_retain_removed_words(self):
         self.assertEqual(m.marked_replacement('keep removed end', 'keep end', (255, 192, 203)),
-                         ('keep removed end', [(5, 13)]))
+                         ('keep end', []))
         self.assertEqual(m.marked_replacement('removed', '', None), ('', []))
         self.assertEqual(m.marked_replacement('removed', '', (255, 192, 203)), ('removed', [(0, 7)]))
 
@@ -71,7 +101,7 @@ class WordMergeTests(unittest.TestCase):
                     patch.object(m, 'read_document', return_value=document('removed\r')):
                 m.save_merge(base, [conflict], backup_original=False, deletion_color=(255, 192, 203))
             self.assertEqual(area.Text, 'removed')
-            self.assertEqual(area.Shading.BackgroundPatternColor, 255 | 192 << 8 | 203 << 16)
+            self.assertEqual(area.Paragraphs.Item(1).Range.Shading.BackgroundPatternColor, 255 | 192 << 8 | 203 << 16)
             self.assertEqual(area.Font.Color, 123)
 
     def test_structure_option_keeps_text_changes_in_irregular_tables(self):
@@ -160,7 +190,7 @@ class WordMergeTests(unittest.TestCase):
         self.assertEqual([c.values for c in conflicts], [['100', '200']])
         self.assertEqual(skipped, [('b.docx', 1)])
 
-    def test_overlapping_sources_are_one_unresolved_choice(self):
+    def test_overlapping_sources_select_first_unique_choice(self):
         base = document('The red car arrived.\r')
         a = document('The blue car arrived.\r', 'a.docx')
         b = document('The motorcycle arrived.\r', 'b.docx')
@@ -168,7 +198,7 @@ class WordMergeTests(unittest.TestCase):
         self.assertFalse(skipped)
         self.assertEqual(len(conflicts), 1)
         self.assertEqual(conflicts[0].values, ['red car', 'blue car', 'motorcycle'])
-        self.assertIsNone(conflicts[0].selected)
+        self.assertEqual(conflicts[0].selected, 1)
 
     def test_duplicate_values_have_provenance_and_auto_selection(self):
         base = document('Price 100\r')

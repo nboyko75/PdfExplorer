@@ -229,7 +229,7 @@ def conflicts_for(base, others, add_structure=False, include_deletions=False):
                     sources[index].append(source_key(book.path))
             if len(values) > 1:
                 conflicts.append(Conflict(name, row, col, values, sources,
-                                          1 if len(values) == 2 else None))
+                                          next((i for i in range(1, len(values)) if len(sources[i]) == 1), 1)))
     return conflicts
 
 

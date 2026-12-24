@@ -439,7 +439,7 @@ class MergeDialog(wx.Dialog):
     def on_compare(self, event):
         self.on_checks(None)
         add_structure = self.add_structure_checkbox.GetValue()
-        include_deletions = self.mark_deletions_checkbox.GetValue()
+        include_deletions = True
         books = [self.matches[i][0] for i in self.files.GetCheckedItems()]
         # Read the displayed colors, so choice provenance matches the actual
         # rows even after a new search or a change in their ordering.
@@ -984,7 +984,7 @@ class WordMergeDialog(MergeDialog):
     def on_compare(self, event):
         self.on_checks(None)
         add_structure = self.add_structure_checkbox.GetValue()
-        include_deletions = self.mark_deletions_checkbox.GetValue()
+        include_deletions = True
         documents = [self.matches[i][0] for i in self.files.GetCheckedItems()]
         token = uuid.uuid4().hex
         def task():

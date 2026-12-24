@@ -564,10 +564,10 @@ class MergeTests(unittest.TestCase):
         self.assertEqual(result[0].sources, [[m.source_key('base.xlsx')],
                                             [m.source_key('b.xlsx'), m.source_key('c.xlsx')]])
 
-    def test_multiple_alternatives_require_choice(self):
+    def test_multiple_alternatives_select_first_unique_value(self):
         result = m.conflicts_for(book('a', {(1,1):'A'}),
                                  [book('b', {(1,1):'B'}), book('c', {(1,1):'C'})])
-        self.assertIsNone(result[0].selected)
+        self.assertEqual(result[0].selected, 1)
         self.assertEqual(len(result[0].values), 3)
 
     def test_blank_source_does_not_offer_to_erase_original(self):
