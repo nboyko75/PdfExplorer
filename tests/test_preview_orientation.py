@@ -9,6 +9,7 @@ from unittest import mock
 
 import fitz
 import wx
+from preview_test_utils import wait_for_preview
 
 
 class PreviewOrientationTests(unittest.TestCase):
@@ -89,12 +90,13 @@ class PreviewOrientationTests(unittest.TestCase):
         self.owner.filePreview = self.frame
         self.owner.busy_cursor = nullcontext
         self.owner.current_preview_path = None
+        self.owner.preview_text = wx.TextCtrl(self.frame)
+        self.owner.preview_load_all_btn = mock.Mock()
         render = self.preview.get_pdf_page_previews
         layout = self.preview._layout_pdf_pages
 
         def render_while_frozen(*args, **kwargs):
-            self.assertTrue(self.frame.IsFrozen())
-            self.assertTrue(self.owner.pdf_pages_panel.IsFrozen())
+            self.assertFalse(wx.IsMainThread())
             return render(*args, **kwargs)
 
         def layout_while_frozen(owner):
@@ -116,6 +118,7 @@ class PreviewOrientationTests(unittest.TestCase):
                     with mock.patch.object(self.preview, "get_pdf_page_previews", side_effect=render_while_frozen), \
                          mock.patch.object(self.preview, "_layout_pdf_pages", side_effect=layout_while_frozen):
                         self.preview.show_pdf_feed(self.owner, path, force_all_pages=True)
+                        wait_for_preview(self.owner)
                     self.assertFalse(self.frame.IsFrozen())
                     self.assertFalse(self.owner.pdf_pages_panel.IsFrozen())
                     self.assertEqual(len(self.owner.pdf_page_panels), 3)
@@ -134,11 +137,14 @@ class PreviewOrientationTests(unittest.TestCase):
         self.owner.filePreview = self.frame
         self.owner.busy_cursor = nullcontext
         self.owner.current_preview_path = None
+        self.owner.preview_text = wx.TextCtrl(self.frame)
+        self.owner.preview_load_all_btn = mock.Mock()
         with mock.patch.object(self.preview, "update_preview_toolbar_visibility"), \
              mock.patch.object(self.preview, "sync_pdf_page_view_mode_controls"), \
              mock.patch.object(self.preview, "update_page_buttons_state"), \
              mock.patch.object(self.preview, "get_pdf_page_previews", side_effect=RuntimeError("Unreadable PDF")) as render:
             self.preview.show_pdf_feed(self.owner, "unreadable.pdf")
+            wait_for_preview(self.owner)
         render.assert_called_once()
         self.assertFalse(self.frame.IsFrozen())
         self.assertFalse(self.owner.pdf_pages_panel.IsFrozen())

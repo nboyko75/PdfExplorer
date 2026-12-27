@@ -7,6 +7,7 @@ from unittest import mock
 
 import fitz
 import wx
+from preview_test_utils import wait_for_preview
 
 from common import window_tools
 from common.workspace_context import set_active_workspace
@@ -50,6 +51,7 @@ class PreviewPanelTests(unittest.TestCase):
         for workspace in self.frame.workspaces:
             workspace._closing_workspace = True
             workspace.dual_preview.dispose()
+        wait_for_preview(self.left, self.right)
         if self.frame._geometry_save_timer:
             self.frame._geometry_save_timer.Stop()
         self.frame.Destroy()
@@ -58,12 +60,15 @@ class PreviewPanelTests(unittest.TestCase):
 
     def open_both(self):
         self.workspace.show_file_preview(self.paths[0])
+        wait_for_preview(self.left, self.right)
         self.controller.set_count(2)
         self.controller.activate(self.right)
         self.workspace.show_file_preview(self.paths[1])
+        wait_for_preview(self.left, self.right)
 
     def test_enabling_two_panels_keeps_document_left_and_activates_empty_right(self):
         self.workspace.show_file_preview(self.paths[0])
+        wait_for_preview(self.left, self.right)
         button = self.left.preview_split_view_btn
         button.SetValue(True)
         event = wx.CommandEvent(wx.wxEVT_COMMAND_TOGGLEBUTTON_CLICKED)
@@ -76,11 +81,13 @@ class PreviewPanelTests(unittest.TestCase):
         self.assertTrue(self.right.preview_toolbar_panel.IsShown())
         self.assertEqual(self.right.GetBackgroundColour(), wx.SystemSettings.GetColour(wx.SYS_COLOUR_HIGHLIGHT))
         self.workspace.show_file_preview(self.paths[1])
+        wait_for_preview(self.left, self.right)
         self.assertEqual(self.left.current_preview_path, self.paths[0])
         self.assertEqual(self.right.current_preview_path, self.paths[1])
 
     def test_layout_buttons_stay_inside_shared_toolbar_at_narrow_width(self):
         self.workspace.show_file_preview(self.paths[0])
+        wait_for_preview(self.left, self.right)
         self.controller.container.SetSize((500, 400))
         self.controller.container.Layout()
         self.controller.set_count(2)
@@ -99,6 +106,7 @@ class PreviewPanelTests(unittest.TestCase):
         path = Path(self.temp.name) / "image.png"
         wx.Bitmap(80, 100).SaveFile(str(path), wx.BITMAP_TYPE_PNG)
         self.workspace.show_file_preview(str(path))
+        wait_for_preview(self.left, self.right)
         original_width = self.left.pdf_preview_container.GetClientSize().width
         callbacks = []
         self.left._last_preview_size = None
@@ -126,6 +134,7 @@ class PreviewPanelTests(unittest.TestCase):
                 self.assertIs(self.workspace.active_preview_panel, self.left)
                 self.assertIs(self.controller.splitter.GetWindow1(), self.left)
                 self.workspace.show_file_preview(self.paths[2])
+                wait_for_preview(self.left, self.right)
                 self.controller.set_count(2)
                 self.assertEqual(self.left.current_preview_path, self.paths[2])
                 self.assertIsNone(self.right.current_preview_path)
@@ -147,6 +156,7 @@ class PreviewPanelTests(unittest.TestCase):
             self.assertEqual(pane.pdf_pages_sizer.GetOrientation(), wx.VERTICAL)
             self.assertEqual(len(pane.pdf_page_panels), 3)
         self.workspace.show_file_preview(self.paths[2])
+        wait_for_preview(self.left, self.right)
         self.assertEqual(self.left.current_preview_path, self.paths[0])
         self.assertEqual(self.right.current_preview_path, self.paths[2])
 
@@ -251,6 +261,7 @@ class PreviewPanelTests(unittest.TestCase):
                     # Match native PopupMenu dispatch through the toolbar button,
                     # rather than sending directly to the pane's bound handler.
                     pane.preview_rotate_menu_btn.GetEventHandler().ProcessEvent(event)
+                    wait_for_preview(self.left, self.right)
                     with workspace_scope(self.workspace):
                         with pdf_utils._open_pdf_document(self.paths[1]) as doc:
                             self.assertEqual([page.rotation for page in doc], rotations)
@@ -276,6 +287,7 @@ class PreviewPanelTests(unittest.TestCase):
             event.SetEventObject(menu)
             with mock.patch.object(self.preview, "_rotate_selected_pdf_pages") as rotate:
                 self.left.preview_rotate_menu_btn.GetEventHandler().ProcessEvent(event)
+                wait_for_preview(self.left, self.right)
             rotate.assert_called_once_with(self.left, 90)
             self.assertIs(self.workspace.active_preview_panel, self.right)
         finally:
@@ -379,6 +391,7 @@ class PreviewPanelTests(unittest.TestCase):
             event = wx.CommandEvent(wx.wxEVT_MENU, items["rotate_right_item"].GetId())
             event.SetEventObject(menu)
             self.left.preview_rotate_menu_btn.GetEventHandler().ProcessEvent(event)
+            wait_for_preview(self.left, self.right)
         finally:
             menu.Destroy()
         with workspace_scope(self.workspace), pdf_utils._open_pdf_document(self.paths[0]) as doc:
@@ -425,6 +438,7 @@ class PreviewPanelTests(unittest.TestCase):
         first = self.left.preview_tabs[0]
         first["pinned"] = True
         self.left.show_file_preview(self.paths[2])
+        wait_for_preview(self.left, self.right)
         second = self.left.preview_tabs[1]
         second["pinned"] = True
         self.controller.set_count(1)
@@ -454,6 +468,7 @@ class PreviewPanelTests(unittest.TestCase):
         first = self.left.preview_tabs[0]
         first["pinned"] = True
         self.left.show_file_preview(self.paths[2])
+        wait_for_preview(self.left, self.right)
         self.controller.set_count(1)
         with mock.patch.object(self.preview, "confirm_preview_change", return_value=False):
             self.click_combined_tab(first)
@@ -466,6 +481,7 @@ class PreviewPanelTests(unittest.TestCase):
         self.open_both()
         self.right.preview_tabs[0]["pinned"] = True
         self.right.show_file_preview(self.paths[2])
+        wait_for_preview(self.left, self.right)
         self.right.preview_tabs[1]["pinned"] = True
         self.preview._move_preview_tab(self.right, self.right.preview_tabs[1], 0)
         self.right.pdf_pages_panel.Scroll(0, 20)
@@ -495,6 +511,7 @@ class PreviewPanelTests(unittest.TestCase):
         self.controller.set_count(1)
         self.preview._close_preview_tab(self.right, 0)
         self.right.show_file_preview(self.paths[2])
+        wait_for_preview(self.left, self.right)
         for _ in range(2):
             self.controller.set_count(2)
             self.controller.set_count(1)
@@ -505,6 +522,7 @@ class PreviewPanelTests(unittest.TestCase):
     def test_same_document_keeps_independent_tabs_and_pins_after_toggle(self):
         self.open_both()
         self.right.show_file_preview(self.paths[0])
+        wait_for_preview(self.left, self.right)
         self.left.preview_tabs[0]["pinned"] = True
         self.controller.set_count(1)
         self.controller.set_count(2)
@@ -583,8 +601,10 @@ class PreviewPanelTests(unittest.TestCase):
         self.assertEqual(self.controller.count, 2)
         self.controller.activate(self.left)
         self.workspace.show_file_preview(str(text_path))
+        wait_for_preview(self.left, self.right)
         self.controller.activate(self.right)
         self.workspace.show_file_preview(str(image_path))
+        wait_for_preview(self.left, self.right)
         self.assertEqual(self.left.preview_text.GetValue(), text_path.read_text())
         self.assertEqual(self.left.current_preview_mode, "text")
         self.assertEqual(self.right.current_preview_mode, "single")

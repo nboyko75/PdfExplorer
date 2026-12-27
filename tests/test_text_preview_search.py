@@ -7,6 +7,7 @@ import unittest
 from unittest import mock
 
 import wx
+from preview_test_utils import wait_for_preview
 
 from controls.text_preview_search import TextPreviewSearch
 from localization import tr
@@ -135,6 +136,7 @@ class TextPreviewSearchTests(unittest.TestCase):
             with open(path, "w", encoding="utf-8") as handle:
                 handle.write("hello hello")
             preview.show_text_preview(owner, path)
+            wait_for_preview(owner)
             self.assertTrue(self.search.active)
             self.search.query.SetValue("hello")
             self.assertEqual(len(self.search.matches), 2)
@@ -142,9 +144,11 @@ class TextPreviewSearchTests(unittest.TestCase):
             self.assertFalse(self.search.active)
             self.assertFalse(self.search.IsShown())
             preview.show_text_preview(owner, path)
+            wait_for_preview(owner)
             self.assertTrue(self.search.active)
             self.assertEqual(self.search.query.GetValue(), "")
             preview.show_text_preview(owner, os.path.join(directory, "missing.txt"))
+            wait_for_preview(owner)
             self.assertFalse(self.search.active)
             self.assertFalse(self.search.IsShown())
 

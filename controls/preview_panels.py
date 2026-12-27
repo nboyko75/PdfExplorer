@@ -298,6 +298,7 @@ class PreviewPanels:
         wx.EvtHandler.RemoveFilter(self.filter)
         from controls import file_preview
         for pane in self.panes:
+            file_preview.cancel_preview_loading(pane)
             file_preview.video_preview.close_video_preview(pane)
             file_preview.close_office_preview(pane, save_changes=False)
             file_preview.image_utils.stop_image_animation(pane)

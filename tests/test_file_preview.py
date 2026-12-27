@@ -233,13 +233,17 @@ class HtmlPreviewErrorTests(unittest.TestCase):
         module, owner, event = self._excel_error()
         with mock.patch.object(module.wx, "CallAfter") as later, \
              mock.patch.object(module.office_preview, "convert_office_to_preview_pdf", return_value="preview.pdf") as convert, \
-             mock.patch.object(module, "show_pdf_feed") as show:
+             mock.patch.object(module, "show_pdf_feed") as show, \
+             mock.patch.object(module, "_load_preview") as load:
             module._on_html_preview_error(owner, event)
             module._on_html_preview_error(owner, event)
             convert.assert_not_called()
             later.assert_called_once()
             callback, *args = later.call_args.args
             callback(*args)
+            prepare, apply = load.call_args.args[1:]
+            convert.assert_not_called()
+            apply(prepare())
             convert.assert_called_once_with("report.xlsx")
             show.assert_called_once_with(owner, "preview.pdf")
         owner.preview_text.SetValue.assert_not_called()
@@ -294,12 +298,20 @@ class HtmlPreviewErrorTests(unittest.TestCase):
         convert.assert_not_called()
 
     def test_failed_pdf_recovery_displays_error(self):
+        import queue
+        from controls.preview_loader import PreviewLoader
         module, owner, event = self._excel_error()
+        callbacks = queue.Queue()
+        owner.preview_loader = PreviewLoader(lambda *args: callbacks.put(args))
+        owner.filePreview = mock.Mock()
+        owner.filePreview.IsBeingDeleted.return_value = False
         with mock.patch.object(module.wx, "CallAfter") as later, \
              mock.patch.object(module.office_preview, "convert_office_to_preview_pdf", side_effect=RuntimeError("Export failed")), \
              mock.patch.object(module, "set_preview_mode") as mode:
             module._on_html_preview_error(owner, event)
             callback, *args = later.call_args.args
+            callback(*args)
+            callback, *args = callbacks.get(timeout=5)
             callback(*args)
         self.assertIn("Export failed", owner.preview_text.SetValue.call_args.args[0])
         mode.assert_called_once_with(owner, "text")

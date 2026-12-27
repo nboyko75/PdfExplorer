@@ -379,11 +379,16 @@ def _update_image_preview_viewport(owner, image_w, image_h):
 
 
 
-def show_image_preview(owner, path, tr_func):
+def load_image_preview(path):
+    animation = _load_pillow_animation_for_preview(path)
+    image = animation[0][0] if animation is not None else _load_image_for_preview(path)
+    return image, animation
+
+
+def show_image_preview(owner, path, tr_func, prepared=None):
     stop_image_animation(owner)
     try:
-        animation = _load_pillow_animation_for_preview(path)
-        image = animation[0][0] if animation is not None else _load_image_for_preview(path)
+        image, animation = prepared if prepared is not None else load_image_preview(path)
         if not image.IsOk():
             raise RuntimeError(tr_func("no_preview_available"))
         owner.current_image_preview = image

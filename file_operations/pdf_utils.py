@@ -787,7 +787,7 @@ def adjust_page_width(path):
             new_doc.close()
 
 
-def get_pdf_page_previews(path, max_height=300, max_pages=None, target_width=None, target_height=None, target_zoom=1.0, avg_width=None, avg_height=None, force_all_pages=False):
+def get_pdf_page_previews(path, max_height=300, max_pages=None, target_width=None, target_height=None, target_zoom=1.0, avg_width=None, avg_height=None, force_all_pages=False, raw_pixels=False):
     if fitz is None:
         raise RuntimeError("PyMuPDF is not installed. PDF preview unavailable.")
 
@@ -838,7 +838,8 @@ def get_pdf_page_previews(path, max_height=300, max_pages=None, target_width=Non
                 )
                 pix = page.get_pixmap(matrix=matrix, alpha=False)
                 rgb_pix = pix if pix.n == 3 and not pix.alpha else fitz.Pixmap(fitz.csRGB, pix)
-                bitmap = wx.Bitmap.FromBuffer(rgb_pix.width, rgb_pix.height, rgb_pix.samples)
+                bitmap = ((rgb_pix.width, rgb_pix.height, rgb_pix.samples) if raw_pixels else
+                      wx.Bitmap.FromBuffer(rgb_pix.width, rgb_pix.height, rgb_pix.samples))
                 previews.append((index + 1, bitmap))
 
             return page_count, shown_pages, previews
@@ -868,7 +869,8 @@ def get_pdf_page_previews(path, max_height=300, max_pages=None, target_width=Non
             page = doc[index]
             pix = page.get_pixmap(matrix=fitz.Matrix(render_scale, render_scale), alpha=False)
             rgb_pix = pix if pix.n == 3 and not pix.alpha else fitz.Pixmap(fitz.csRGB, pix)
-            bitmap = wx.Bitmap.FromBuffer(rgb_pix.width, rgb_pix.height, rgb_pix.samples)
+            bitmap = ((rgb_pix.width, rgb_pix.height, rgb_pix.samples) if raw_pixels else
+                      wx.Bitmap.FromBuffer(rgb_pix.width, rgb_pix.height, rgb_pix.samples))
             previews.append((index + 1, bitmap))
 
         return page_count, shown_pages, previews

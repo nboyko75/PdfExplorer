@@ -1,6 +1,9 @@
 import os
 import json
 import sys
+from types import SimpleNamespace
+from controls.preview_loader import PreviewLoader
+from common.workspace_context import pdf_sessions, workspace_scope
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 from contextlib import contextmanager, nullcontext
@@ -73,11 +76,88 @@ def _preview_update(owner):
         thaw()
 
 
+def _set_preview_loading_cursor(owner, loading):
+    """Change only this pane's cursors, on the UI thread."""
+    saved = getattr(owner, "preview_loading_cursors", [])
+    if loading:
+        if saved:
+            return
+        panel = getattr(owner, "filePreview", None)
+        if not isinstance(panel, wx.Window) or not panel or panel.IsBeingDeleted():
+            return
+        pending = [panel]
+        cursor = wx.Cursor(wx.CURSOR_WAIT)
+        while pending:
+            window = pending.pop()
+            saved.append((window, window.GetCursor()))
+            window.SetCursor(cursor)
+            pending.extend(window.GetChildren())
+        owner.preview_loading_cursors = saved
+    else:
+        owner.preview_loading_cursors = []
+        for window, cursor in saved:
+            if window and not window.IsBeingDeleted():
+                window.SetCursor(cursor)
+
+
+def cancel_preview_loading(owner):
+    loader = getattr(owner, "preview_loader", None)
+    if loader is not None:
+        loader.cancel()
+    _set_preview_loading_cursor(owner, False)
+
+
+def _load_preview(owner, prepare, apply):
+    loader = getattr(owner, "preview_loader", None)
+    if loader is None:
+        loader = owner.preview_loader = PreviewLoader(wx.CallAfter)
+    path = getattr(owner, "current_preview_path", None)
+    # Copy edit buffers on the UI thread. Workers never follow the active tab
+    # or mutate its PDF session dictionary.
+    snapshot = SimpleNamespace(_pdf_session_bytes=dict(pdf_sessions()))
+
+    def work():
+        with workspace_scope(snapshot):
+            return prepare()
+
+    def complete(result, error):
+        panel = getattr(owner, "filePreview", None)
+        if panel is None or not panel or panel.IsBeingDeleted():
+            return
+        if getattr(owner, "current_preview_path", None) != path:
+            return
+        with _preview_update(owner):
+            try:
+                if error is not None:
+                    raise error
+                apply(result)
+                _restore_preview_position(owner)
+            except Exception as exc:
+                owner.preview_text.SetValue(tr("unable_preview_file", exc=exc))
+                set_preview_mode(owner, "text")
+                owner.filePreview.Layout()
+
+    def finish(result, error):
+        try:
+            complete(result, error)
+        finally:
+            _set_preview_loading_cursor(owner, False)
+
+    _set_preview_loading_cursor(owner, True)
+    try:
+        loader.submit(work, finish)
+    except Exception:
+        _set_preview_loading_cursor(owner, False)
+        raise
+
+
 def set_preview_mode(owner, mode):
     """Show the requested panel and release inactive animation/video resources."""
     if owner is None:
         return
 
+    if mode == "empty":
+        cancel_preview_loading(owner)
     mode_name = mode if isinstance(mode, str) else "empty"
     if mode_name not in {"text", "pages", "single", "html", "office", "video", "empty"}:
         mode_name = "empty"
@@ -1055,7 +1135,11 @@ def _is_preview_page_limit_active(path, owner=None):
 
     try:
         if is_pdf_file(path):
-            page_count = get_pdf_page_count(path)
+            if owner is not None:
+                counts = getattr(owner, "preview_page_counts", {})
+                page_count = counts.get(_normalize_preview_path(path), 0)
+            else:
+                page_count = get_pdf_page_count(path)
             return page_count > pdf_utils._get_show_pages_limit_for_path(path)
 
         if owner is not None:
@@ -1218,20 +1302,13 @@ def refresh_preview_for_page_view_mode(owner, path=None):
         if getattr(owner, "current_image_preview", None) is not None and getattr(owner.current_image_preview, "IsOk", lambda: False)():
             image_utils.refresh_image_preview_bitmap(owner)
         else:
-            image_utils.show_image_preview(owner, current_path, tr)
+            show_image_preview(owner, current_path)
         return
 
     if is_office_preview_allowed(owner, current_path):
-        try:
-            preview_pdf_path = _resolve_preview_pdf_path(current_path)
-            if preview_pdf_path is None:
-                raise RuntimeError(tr("unable_preview_file"))
-            show_pdf_feed(owner, preview_pdf_path)
-            return
-        except Exception as exc:
-            owner.preview_text.SetValue(tr("unable_preview_file", exc=exc))
-            set_preview_mode(owner, "text")
-            return
+        _load_preview(owner, lambda: _resolve_preview_pdf_path(current_path),
+                      lambda result: show_pdf_feed(owner, result))
+        return
 
     if can_preview_html(current_path):
         show_html_preview(owner, current_path)
@@ -1245,7 +1322,8 @@ def show_pdf_preview(owner, path):
 
 def show_image_preview(owner, path):
     update_preview_toolbar_visibility(owner, is_pdf=False, is_image=True)
-    image_utils.show_image_preview(owner, path, tr)
+    _load_preview(owner, lambda: image_utils.load_image_preview(path),
+                  lambda data: image_utils.show_image_preview(owner, path, tr, prepared=data))
 
 
 def show_video_preview(owner, path):
@@ -1260,41 +1338,40 @@ def show_video_preview(owner, path):
     owner.filePreview.Layout()
 
 
+def _read_preview_text(path):
+    with open(path, "r", encoding="utf-8", errors="replace") as handle:
+        return handle.read()
+
+
 def show_text_preview(owner, path):
-    try:
-        with open(path, "r", encoding="utf-8", errors="replace") as handle:
-            owner.preview_text.SetValue(handle.read())
+    def apply(text):
+        owner.preview_text.SetValue(text)
         set_preview_mode(owner, "text")
         text_search = getattr(owner, "preview_text_search", None)
         if text_search is not None:
             text_search.set_active(True)
         update_preview_toolbar_visibility(owner, is_pdf=False, is_image=False)
         owner.filePreview.Layout()
-    except Exception as exc:
-        owner.preview_text.SetValue(tr("unable_preview_file", exc=exc))
-        set_preview_mode(owner, "text")
-        owner.filePreview.Layout()
+    _load_preview(owner, lambda: _read_preview_text(path), apply)
 
 
 def show_office_preview(owner, path):
-    try:
-        cursor_context = owner.busy_cursor() if hasattr(owner, "busy_cursor") else nullcontext()
-        with cursor_context:
-            if _is_powerpoint_path(path):
-                preview_pdf_path = office_preview.convert_office_to_preview_pdf(path)
-                if not preview_pdf_path or not os.path.isfile(preview_pdf_path):
-                    raise RuntimeError("Unable to generate PowerPoint preview PDF.")
-                show_pdf_feed(owner, preview_pdf_path)
-                return
-            html_path = office_html_preview.render_to_html(path)
-            show_html_preview(owner, html_path)
+    powerpoint = _is_powerpoint_path(path)
+
+    def prepare():
+        if powerpoint:
+            return office_preview.convert_office_to_preview_pdf(path)
+        return office_html_preview.render_to_html(path)
+
+    def apply(result):
+        if powerpoint:
+            show_pdf_feed(owner, result)
+        else:
+            show_html_preview(owner, result)
             set_preview_mode(owner, "office")
             update_preview_toolbar_visibility(owner, is_pdf=False, is_image=False)
             update_pdf_save_button_state(owner)
-    except Exception as exc:
-        owner.preview_text.SetValue(tr("unable_preview_file", exc=exc))
-        set_preview_mode(owner, "text")
-        owner.filePreview.Layout()
+    _load_preview(owner, prepare, apply)
 
 
 def sync_pdf_page_view_mode_controls(owner):
@@ -1798,6 +1875,8 @@ def _on_html_preview_loaded(owner, event):
         request = getattr(owner, "_html_preview_request", None)
         if request and unquote(event.GetURL()) == unquote(request["url"]):
             # A successful load may arrive after an aborted earlier navigation.
+            if request.get("recovering"):
+                cancel_preview_loading(owner)
             request["recovering"] = False
             request["loaded"] = True
             wx.CallAfter(_restore_html_preview_position, owner, html_preview, request)
@@ -1846,19 +1925,9 @@ def _recover_excel_preview(owner, request, browser_error):
     if (getattr(owner, "_html_preview_request", None) is not request
             or not request.get("recovering")):
         return
-    try:
-        cursor_context = owner.busy_cursor() if hasattr(owner, "busy_cursor") else nullcontext()
-        with cursor_context:
-            preview_pdf = office_preview.convert_office_to_preview_pdf(request["source"])
-            # COM can pump Windows messages while exporting; the user may have
-            # selected another document or closed the preview in the meantime.
-            if getattr(owner, "_html_preview_request", None) is not request:
-                return
-            show_pdf_feed(owner, preview_pdf)
-    except Exception as exc:
-        if getattr(owner, "_html_preview_request", None) is request:
-            owner.preview_text.SetValue(tr("unable_preview_file", exc=f"{browser_error}: {exc}"))
-            set_preview_mode(owner, "text")
+    _load_preview(owner,
+                  lambda: office_preview.convert_office_to_preview_pdf(request["source"]),
+                  lambda path: show_pdf_feed(owner, path))
 
 
 def _apply_html_zoom(owner, html_preview):
@@ -1897,9 +1966,7 @@ def show_html_preview(owner, path):
             raise RuntimeError(
                 getattr(owner, "_html_preview_error", "Microsoft Edge WebView2 is unavailable.")
             )
-        with open(path, "r", encoding="utf-8", errors="replace") as handle:
-            owner.preview_text.SetValue(handle.read())
-        set_preview_mode(owner, "text")
+        show_text_preview(owner, path)
         return
 
     try:
@@ -1925,8 +1992,8 @@ def show_html_preview(owner, path):
         }
         html_preview.LoadURL(url)
     except Exception:
-        with open(path, "r", encoding="utf-8", errors="replace") as handle:
-            html_preview.SetPage(handle.read(), "")
+        _load_preview(owner, lambda: _read_preview_text(path),
+                      lambda text: html_preview.SetPage(text, ""))
         # SetPage is asynchronous too; its EVT_WEBVIEW_LOADED handler applies
         # the zoom after the native WebView2 document is ready.
 
@@ -1971,71 +2038,71 @@ def on_preview_load_all_pages(event):
     if load_all_btn is not None:
         load_all_btn.Enable(False)
 
-    cursor_context = owner.busy_cursor() if hasattr(owner, "busy_cursor") else nullcontext()
-    with cursor_context:
-        try:
-            if not is_office_preview_allowed(owner, path) and not is_pdf_file(path):
-                return
-
-            if is_office_preview_allowed(owner, path):
-                page_count = office_preview.get_office_document_page_count(path)
-                preview_path = _resolve_preview_pdf_path(path, max_pages=page_count, owner=owner)
-            else:
-                preview_path = _resolve_preview_pdf_path(path, owner=owner)
-
-            if not preview_path or not os.path.isfile(preview_path):
-                return
-            if get_pdf_page_count(preview_path) <= pdf_utils._get_show_pages_limit_for_path(path):
-                return
-            show_pdf_feed(owner, preview_path, force_all_pages=True)
-        except Exception:
-            pass
-        finally:
-            if load_all_btn is not None:
-                load_all_btn.Enable(False)
+    if is_pdf_file(path):
+        show_pdf_feed(owner, path, force_all_pages=True)
+    elif is_office_preview_allowed(owner, path):
+        def prepare():
+            count = office_preview.get_office_document_page_count(path)
+            return office_preview.convert_office_to_preview_pdf(path, max_pages=count)
+        _load_preview(owner, prepare, lambda result: show_pdf_feed(owner, result, force_all_pages=True))
 
 
 def show_pdf_feed(owner, path, force_all_pages=False):
-    with _preview_update(owner):
-        _show_pdf_feed(owner, path, force_all_pages=force_all_pages)
+    if getattr(owner, "current_preview_mode", None) == "pages":
+        _save_preview_position(owner)
+    tab = _get_preview_position_state(owner)
+    position = tab.get("preview_position") if tab else None
+    if position and position["mode"] == "pages":
+        force_all_pages = force_all_pages or position["page"] >= pdf_utils._get_show_pages_limit_for_path(path)
+    max_height = _compute_pdf_preview_max_height(owner)
+    width, height = _compute_pdf_page_fit_constraints(owner)
+    settings = SimpleNamespace(**{name: getattr(owner, name, default) for name, default in (
+        ("pdf_page_view_mode", PAGE_VIEW_MODE_1_TALL),
+        ("pdf_page_view_selected_mode", PAGE_VIEW_MODE_1_TALL),
+        ("pdf_preview_zoom", 1.0))})
+
+    def prepare():
+        tw, th, zoom, aw, ah = _get_preview_target_size_for_mode(settings, path, width, height)
+        return get_pdf_page_previews(path, max_height=max_height, target_width=tw,
+                                     target_height=th, target_zoom=zoom, avg_width=aw,
+                                     avg_height=ah, force_all_pages=force_all_pages,
+                                     raw_pixels=True)
+
+    def apply(data):
+        count, shown, pixels = data
+        owner.preview_page_counts = {_normalize_preview_path(path): count}
+        previews = [(number, wx.Bitmap.FromBuffer(w, h, rgb)) for number, (w, h, rgb) in pixels]
+        # Rotation and page moves update the selection after scheduling this
+        # render. Preserve that latest selection when replacing the widgets.
+        selected = set(get_selected_pdf_page_indices(owner))
+        anchor = getattr(owner, "pdf_selection_anchor", None)
+        active = getattr(owner, "pdf_selection_active", None)
+        _show_pdf_feed(owner, path, prepared=(count, shown, previews))
+        owner.selected_pdf_page_indices = selected.intersection(owner.pdf_page_panels)
+        owner.pdf_selection_anchor = anchor if anchor in owner.pdf_page_panels else None
+        owner.pdf_selection_active = active
+        if owner.selected_pdf_page_indices:
+            _paint_pdf_page_selection(owner)
+        update_page_buttons_state(owner)
+        if force_all_pages:
+            owner.preview_load_all_btn.Enable(False)
+    _load_preview(owner, prepare, apply)
 
 
-def _show_pdf_feed(owner, path, force_all_pages=False):
+def _show_pdf_feed(owner, path, *, prepared):
     refreshing_current_pdf = (
         getattr(owner, "current_preview_mode", None) == "pages"
         and _normalize_preview_path(getattr(owner, "current_pdf_path", None)) == _normalize_preview_path(path)
     )
     if refreshing_current_pdf:
         _save_preview_position(owner)
-    tab = _get_preview_position_state(owner)
-    position = tab.get("preview_position") if tab else None
-    if position and position["mode"] == "pages":
-        force_all_pages = force_all_pages or position["page"] >= pdf_utils._get_show_pages_limit_for_path(path)
     update_preview_toolbar_visibility(owner, is_pdf=True, is_image=False)
     sync_pdf_page_view_mode_controls(owner)
     with owner.busy_cursor():
         try:
             owner.current_pdf_path = path
             clear_pdf_feed(owner)
-            max_height = _compute_pdf_preview_max_height(owner)
-            max_bitmap_width, max_bitmap_height = _compute_pdf_page_fit_constraints(owner)
-            target_width, target_height, target_zoom, avg_width, avg_height = _get_preview_target_size_for_mode(
-                owner,
-                path,
-                max_bitmap_width,
-                max_bitmap_height,
-            )
-
-            page_count, shown_pages, previews = get_pdf_page_previews(
-                path,
-                max_height=max_height,
-                target_width=target_width,
-                target_height=target_height,
-                target_zoom=target_zoom,
-                avg_width=avg_width,
-                avg_height=avg_height,
-                force_all_pages=force_all_pages,
-            )
+            page_count, shown_pages, previews = prepared
 
             gap_width = 22
             page_height = 180
@@ -3157,7 +3224,7 @@ def on_preview_zoom_in(event):
         with owner.busy_cursor():
             owner.current_image_zoom = min(getattr(owner, "current_image_zoom", 1.0) * 1.25, 8.0)
             if owner.current_image_preview is None or not owner.current_image_preview.IsOk():
-                image_utils.show_image_preview(owner, owner.current_preview_path, tr)
+                show_image_preview(owner, owner.current_preview_path)
             else:
                 image_utils.refresh_image_preview_bitmap(owner)
         return
@@ -3207,7 +3274,7 @@ def on_preview_zoom_out(event):
         with owner.busy_cursor():
             owner.current_image_zoom = max(getattr(owner, "current_image_zoom", 1.0) / 1.25, 0.1)
             if owner.current_image_preview is None or not owner.current_image_preview.IsOk():
-                image_utils.show_image_preview(owner, owner.current_preview_path, tr)
+                show_image_preview(owner, owner.current_preview_path)
             else:
                 image_utils.refresh_image_preview_bitmap(owner)
         return
@@ -3274,7 +3341,7 @@ def on_preview_rotate_left(event):
             try:
                 with owner.busy_cursor():
                     image_utils.rotate_image_file(owner.current_preview_path, clockwise=False)
-                    image_utils.show_image_preview(owner, owner.current_preview_path, tr)
+                    show_image_preview(owner, owner.current_preview_path)
             except Exception as exc:
                 wx.MessageBox(str(exc), tr("app_title"), wx.OK | wx.ICON_ERROR)
             return
@@ -3334,7 +3401,7 @@ def on_preview_rotate_right(event):
             try:
                 with owner.busy_cursor():
                     image_utils.rotate_image_file(owner.current_preview_path, clockwise=True)
-                    image_utils.show_image_preview(owner, owner.current_preview_path, tr)
+                    show_image_preview(owner, owner.current_preview_path)
             except Exception as exc:
                 wx.MessageBox(str(exc), tr("app_title"), wx.OK | wx.ICON_ERROR)
             return
@@ -3433,6 +3500,7 @@ def on_preview_remove_page(event, owner=None):
         try:
             with owner.busy_cursor():
                 pdf_utils.remove_pdf_pages(owner.current_preview_path, page_indices)
+                owner.selected_pdf_page_indices = set()
                 show_pdf_feed(owner, owner.current_preview_path)
                 update_pdf_save_button_state(owner)
         except Exception as exc:

@@ -3,6 +3,7 @@ import importlib
 import json
 import os
 import tempfile
+import threading
 import types
 import unittest
 from contextlib import ExitStack, nullcontext
@@ -10,6 +11,7 @@ from unittest import mock
 
 import fitz
 import wx
+from preview_test_utils import wait_for_preview
 
 
 class PinnedPreviewPositionTests(unittest.TestCase):
@@ -41,6 +43,7 @@ class PinnedPreviewPositionTests(unittest.TestCase):
             pdf_page_panels={}, pdf_page_gaps=[], busy_cursor=nullcontext,
             preview_tabs=[{"path": path, "pinned": True} for path in self.paths],
             preview_active_tab_index=0, current_preview_path=None,
+            preview_load_all_btn=mock.Mock(),
         )
         for name in ("update_preview_toolbar_visibility", "sync_pdf_page_view_mode_controls",
                      "update_page_buttons_state", "update_pdf_save_button_state", "_render_preview_tab_bar"):
@@ -52,7 +55,33 @@ class PinnedPreviewPositionTests(unittest.TestCase):
         point = scroller.CalcUnscrolledPosition(panel.GetPosition())
         scroller.Scroll(point.x // 10, point.y // 10)
 
-    def test_file_switch_keeps_tabs_and_content_frozen_until_ready(self):
+    def test_main_event_loop_remains_available_during_slow_pdf_load(self):
+        started, release = threading.Event(), threading.Event()
+        render = self.preview.get_pdf_page_previews
+        events = []
+
+        def slow_render(*args, **kwargs):
+            started.set()
+            if not release.wait(5):
+                raise RuntimeError("Test did not release PDF rendering")
+            return render(*args, **kwargs)
+
+        with mock.patch.object(self.preview, "get_pdf_page_previews", side_effect=slow_render):
+            try:
+                self.preview.show_file_preview(self.owner, self.paths[0])
+                self.assertTrue(started.wait(5))
+                self.assertFalse(self.frame.IsFrozen())
+                wx.CallAfter(events.append, "main form operation")
+                self.app.ProcessPendingEvents()
+                self.assertEqual(events, ["main form operation"])
+                self.preview.show_file_preview(self.owner, self.paths[1])
+            finally:
+                release.set()
+                wait_for_preview(self.owner)
+        self.assertEqual(self.owner.current_pdf_path, self.paths[1])
+        self.assertEqual(len(self.owner.pdf_page_panels), 5)
+
+    def test_file_switch_freezes_ui_updates_but_not_background_rendering(self):
         self.owner.preview_content_panel = self.frame
         render = self.preview.get_pdf_page_previews
         stages = []
@@ -62,7 +91,7 @@ class PinnedPreviewPositionTests(unittest.TestCase):
             stages.append("tabs")
 
         def check_render(*args, **kwargs):
-            self.assertTrue(self.frame.IsFrozen())
+            self.assertFalse(wx.IsMainThread())
             stages.append("pages")
             return render(*args, **kwargs)
 
@@ -70,6 +99,7 @@ class PinnedPreviewPositionTests(unittest.TestCase):
              mock.patch.object(self.preview, "get_pdf_page_previews", side_effect=check_render):
             for path in self.paths:
                 self.preview.show_file_preview(self.owner, path)
+                wait_for_preview(self.owner)
                 self.assertFalse(self.frame.IsFrozen())
                 self.assertFalse(self.owner.pdf_pages_panel.IsFrozen())
                 self.assertEqual(self.owner.current_preview_mode, "pages")
@@ -81,21 +111,26 @@ class PinnedPreviewPositionTests(unittest.TestCase):
         for vertical in (False, True):
             with self.subTest(vertical=vertical):
                 self.preview.show_file_preview(self.owner, None)
+                wait_for_preview(self.owner)
                 self.owner.preview_vertical_view = vertical
                 self.preview.show_file_preview(self.owner, self.paths[0])
+                wait_for_preview(self.owner)
                 self.scroll_to_page(2)
                 first_scroll = tuple(self.owner.pdf_pages_panel.GetViewStart())
                 self.assertNotEqual(first_scroll, (0, 0))
                 # Selecting the destination tab updates the index before saving.
                 self.preview._select_preview_tab(self.owner, 1)
+                wait_for_preview(self.owner)
                 self.scroll_to_page(3)
                 second_scroll = tuple(self.owner.pdf_pages_panel.GetViewStart())
                 self.preview._select_preview_tab(self.owner, 0)
+                wait_for_preview(self.owner)
                 axis = int(vertical)
                 # Fit-to-window rendering can resize pages when scrollbars
                 # appear; the same page must remain at the viewport edge.
                 self.assertLessEqual(abs(self.owner.pdf_page_panels[2].GetPosition()[axis]), 10)
                 self.preview._select_preview_tab(self.owner, 1)
+                wait_for_preview(self.owner)
                 self.assertNotEqual(second_scroll, (0, 0))
                 self.assertLessEqual(abs(self.owner.pdf_page_panels[3].GetPosition()[axis]), 10)
 
@@ -104,8 +139,10 @@ class PinnedPreviewPositionTests(unittest.TestCase):
         for vertical in (False, True):
             with self.subTest(vertical=vertical):
                 self.preview.show_file_preview(self.owner, None)
+                wait_for_preview(self.owner)
                 self.owner.preview_vertical_view = vertical
                 self.preview.show_file_preview(self.owner, self.paths[0])
+                wait_for_preview(self.owner)
                 self.scroll_to_page(2)
                 for selection, expected in ((set(), [2]), ({0}, [0]), ({1, 4}, [1, 4])):
                     self.owner.selected_pdf_page_indices = selection
@@ -121,8 +158,10 @@ class PinnedPreviewPositionTests(unittest.TestCase):
         for vertical in (False, True):
             with self.subTest(vertical=vertical):
                 self.preview.show_file_preview(self.owner, None)
+                wait_for_preview(self.owner)
                 self.owner.preview_vertical_view = vertical
                 self.preview.show_file_preview(self.owner, self.paths[0])
+                wait_for_preview(self.owner)
                 self.scroll_to_page(2)
                 for selection in (set(), {0}, {1, 4}):
                     self.owner.selected_pdf_page_indices = selection
@@ -135,67 +174,89 @@ class PinnedPreviewPositionTests(unittest.TestCase):
 
     def test_folder_selection_and_unpin_preserve_pdf_position(self):
         self.preview.show_file_preview(self.owner, self.paths[0])
+        wait_for_preview(self.owner)
         self.scroll_to_page(2)
         self.preview.show_file_preview(self.owner, self.directory)
+        wait_for_preview(self.owner)
         self.preview.show_file_preview(self.owner, self.paths[0])
+        wait_for_preview(self.owner)
         self.assertLessEqual(abs(self.owner.pdf_page_panels[2].GetPosition().x), 10)
         self.preview._toggle_preview_tab_pin(self.owner, 0)
         self.preview.show_file_preview(self.owner, self.paths[1])
+        wait_for_preview(self.owner)
         self.preview.show_file_preview(self.owner, self.paths[0])
+        wait_for_preview(self.owner)
         self.assertLessEqual(abs(self.owner.pdf_page_panels[2].GetPosition().x), 10)
 
     def test_return_to_page_beyond_preview_limit_loads_that_page(self):
         self.preview.show_file_preview(self.owner, self.paths[0])
+        wait_for_preview(self.owner)
         self.scroll_to_page(3)
         self.preview.show_file_preview(self.owner, self.paths[1])
+        wait_for_preview(self.owner)
         with mock.patch.object(self.preview.pdf_utils, "_get_show_pages_limit_for_path", return_value=2):
             self.preview.show_file_preview(self.owner, self.paths[0])
+            wait_for_preview(self.owner)
         self.assertEqual(len(self.owner.pdf_page_panels), 5)
         self.assertLessEqual(abs(self.owner.pdf_page_panels[3].GetPosition().x), 10)
 
     def test_changed_orientation_restores_saved_page(self):
         self.preview.show_file_preview(self.owner, self.paths[0])
+        wait_for_preview(self.owner)
         self.scroll_to_page(2)
         self.preview.show_file_preview(self.owner, self.paths[1])
+        wait_for_preview(self.owner)
         self.owner.preview_vertical_view = True
         self.preview.show_file_preview(self.owner, self.paths[0])
+        wait_for_preview(self.owner)
         self.assertLessEqual(abs(self.owner.pdf_page_panels[2].GetPosition().y), 10)
 
     def test_refresh_saves_latest_position_instead_of_reusing_previous_visit(self):
         self.preview.show_file_preview(self.owner, self.paths[0])
+        wait_for_preview(self.owner)
         self.scroll_to_page(1)
         self.preview.show_file_preview(self.owner, self.paths[1])
+        wait_for_preview(self.owner)
         self.preview.show_file_preview(self.owner, self.paths[0])
+        wait_for_preview(self.owner)
         self.scroll_to_page(3)
         self.preview.show_pdf_feed(self.owner, self.paths[0])
+        wait_for_preview(self.owner)
         self.assertLessEqual(abs(self.owner.pdf_page_panels[3].GetPosition().x), 10)
 
     def test_unpinned_pdfs_restore_their_own_positions_in_both_orientations(self):
         for vertical in (False, True):
             with self.subTest(vertical=vertical):
                 self.preview.show_file_preview(self.owner, None)
+                wait_for_preview(self.owner)
                 self.owner.preview_tabs = []
                 self.owner._pdf_preview_positions = {}
                 self.owner.preview_vertical_view = vertical
                 self.preview.show_file_preview(self.owner, self.paths[0])
+                wait_for_preview(self.owner)
                 self.scroll_to_page(2)
                 self.preview.show_file_preview(self.owner, self.paths[1])
+                wait_for_preview(self.owner)
                 self.assertEqual(tuple(self.owner.pdf_pages_panel.GetViewStart()), (0, 0))
                 self.scroll_to_page(3)
                 self.preview.show_file_preview(self.owner, self.paths[0])
+                wait_for_preview(self.owner)
                 self.assertEqual(len(self.owner.preview_tabs), 1)
                 self.assertLessEqual(abs(self.owner.pdf_page_panels[2].GetPosition()[int(vertical)]), 10)
                 with mock.patch.object(self.preview.pdf_utils, "_get_show_pages_limit_for_path", return_value=2):
                     self.preview.show_file_preview(self.owner, self.paths[1])
+                    wait_for_preview(self.owner)
                 self.assertEqual(len(self.owner.pdf_page_panels), 5)
                 self.assertLessEqual(abs(self.owner.pdf_page_panels[3].GetPosition()[int(vertical)]), 10)
 
     def test_closed_pdf_preview_restores_position_when_reopened(self):
         self.owner.preview_tabs = []
         self.preview.show_file_preview(self.owner, self.paths[0])
+        wait_for_preview(self.owner)
         self.scroll_to_page(2)
         self.preview._close_preview_tab(self.owner, 0)
         self.preview.show_file_preview(self.owner, self.paths[0])
+        wait_for_preview(self.owner)
         self.assertLessEqual(abs(self.owner.pdf_page_panels[2].GetPosition().x), 10)
 
     def prepare_image_previews(self):
@@ -218,41 +279,52 @@ class PinnedPreviewPositionTests(unittest.TestCase):
     def test_unpinned_images_restore_independent_zoom_and_scroll(self):
         first, second = self.prepare_image_previews()
         self.preview.show_file_preview(self.owner, first)
+        wait_for_preview(self.owner)
         self.zoom_image(4)
         self.owner.pdf_preview_container.Scroll(7, 9)
         first_scroll = tuple(self.owner.pdf_preview_container.GetViewStart())
         self.assertNotEqual(first_scroll, (0, 0))
 
         self.preview.show_file_preview(self.owner, second)
+        wait_for_preview(self.owner)
         self.assertEqual(self.owner.current_image_zoom, 1.0)
         self.zoom_image(2)
         self.owner.pdf_preview_container.Scroll(3, 4)
         second_scroll = tuple(self.owner.pdf_preview_container.GetViewStart())
 
         self.preview.show_file_preview(self.owner, first)
+        wait_for_preview(self.owner)
         self.assertEqual(len(self.owner.preview_tabs), 1)
         self.assertEqual(self.owner.current_image_zoom, 1.25 ** 4)
         self.assertEqual(tuple(self.owner.pdf_preview_container.GetViewStart()), first_scroll)
         self.preview.show_file_preview(self.owner, second)
+        wait_for_preview(self.owner)
         self.assertEqual(self.owner.current_image_zoom, 1.25 ** 2)
         self.assertEqual(tuple(self.owner.pdf_preview_container.GetViewStart()), second_scroll)
 
     def test_image_zoom_survives_refresh_folder_selection_unpin_and_close(self):
         first, second = self.prepare_image_previews()
         self.preview.show_file_preview(self.owner, first)
+        wait_for_preview(self.owner)
         self.preview._toggle_preview_tab_pin(self.owner, 0)
         self.zoom_image(3)
         self.preview.show_file_preview(self.owner, first, force_refresh=True)
+        wait_for_preview(self.owner)
         self.assertEqual(self.owner.current_image_zoom, 1.25 ** 3)
         self.preview.show_file_preview(self.owner, self.directory)
+        wait_for_preview(self.owner)
         self.preview.show_file_preview(self.owner, first)
+        wait_for_preview(self.owner)
         self.assertEqual(self.owner.current_image_zoom, 1.25 ** 3)
         self.preview._toggle_preview_tab_pin(self.owner, 0)
         self.preview.show_file_preview(self.owner, second)
+        wait_for_preview(self.owner)
         self.preview.show_file_preview(self.owner, first)
+        wait_for_preview(self.owner)
         self.assertEqual(self.owner.current_image_zoom, 1.25 ** 3)
         self.preview._close_preview_tab(self.owner, 0)
         self.preview.show_file_preview(self.owner, first)
+        wait_for_preview(self.owner)
         self.assertEqual(self.owner.current_image_zoom, 1.25 ** 3)
         self.assertEqual(self.owner.current_preview_mode, "single")
 
