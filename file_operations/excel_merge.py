@@ -137,11 +137,15 @@ class Cell:
 EMPTY = Cell()
 
 
+def is_blank_value(value):
+    return value is None or (isinstance(value, str) and not value.strip())
+
+
 def is_empty_display(cell):
-    if cell.value is None or cell.value == '' or cell.display_text == '':
+    if is_blank_value(cell.value) or (isinstance(cell.display_text, str) and not cell.display_text.strip()):
         return True
     return (cell.formula and cell.display_text is None
-            and (cell.result is None or cell.result == ''))
+            and is_blank_value(cell.result))
 
 
 def source_key(path):
@@ -185,7 +189,7 @@ def populated_rows(sheet):
     """Rows with actual content in visible columns; zero, False and formulas count."""
     return {row for (row, col), cell in sheet.cells.items()
             if row not in sheet.hidden_rows and col not in sheet.hidden_cols
-            and cell.value is not None and cell.value != ''}
+            and not is_blank_value(cell.value)}
 
 
 def conflicts_for(base, others, add_structure=False, include_deletions=False):
@@ -675,7 +679,7 @@ def read_book(app, path, load_first_style=True, progress=None, values_only=False
             styles = {}
             empty_rows = set(range(1, start_row))
             for r, line in enumerate(data):
-                if all(value is None or value == '' for value in line):
+                if all(is_blank_value(value) for value in line):
                     empty_rows.add(start_row + r)
                     continue
                 if progress and r % 128 == 0:

@@ -19,6 +19,34 @@ def book(path, values, name='Sheet1'):
 
 
 class MergeTests(unittest.TestCase):
+    def test_whitespace_only_cell_is_not_a_merge_change(self):
+        for whitespace in (' ', '\t\r\n', '\u00a0'):
+            with self.subTest(whitespace=repr(whitespace)):
+                base = book('template', {(40, 3): 'merged heading', (41, 7): 1}, '2025')
+                aligned = book('source', {(40, 3): 'merged heading', (41, 3): whitespace,
+                                          (41, 7): 2}, '2025')
+                conflicts = m.conflicts_for(base, [aligned], add_structure=True, include_deletions=True)
+                self.assertEqual([(c.row, c.col) for c in conflicts], [(41, 7)])
+
+    def test_whitespace_rows_are_empty_but_zero_false_and_text_are_preserved(self):
+        sheet = Mock(Name='2025', Visible=-1)
+        used = sheet.UsedRange
+        used.Row, used.Column = 40, 3
+        used.Rows.Count, used.Columns.Count = 6, 1
+        used.Formula = used.Value2 = (('heading',), (' ',), ('\u00a0\t',), (0,), (False,), (' text ',))
+        sheet.Rows.return_value.Hidden = False
+        sheet.Columns.return_value.Hidden = False
+        document = Mock(Worksheets=[sheet])
+        with patch.object(m, 'fingerprint', return_value='digest'), \
+                patch.object(m, 'open_book', return_value=document):
+            result = m.read_book(Mock(), 'test.xlsx', load_first_style=False, values_only=True)
+        model = result.sheets['2025']
+        self.assertTrue({41, 42}.issubset(model.hidden_rows))
+        self.assertEqual(m.populated_rows(model), {40, 43, 44, 45})
+        self.assertEqual(model.cells[45, 3].value, ' text ')
+        self.assertFalse(m.is_empty_display(model.cells[43, 3]))
+        self.assertFalse(m.is_empty_display(model.cells[44, 3]))
+
     def test_next_conflict_switches_sheets_and_wraps(self):
         tree = ast.parse((ROOT/'controls/merge_documents.py').read_text())
         cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'MergeDialog')
