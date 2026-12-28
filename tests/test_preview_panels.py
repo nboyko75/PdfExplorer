@@ -1,5 +1,6 @@
 """Native two-panel previews: ownership, commands, hiding and saved layout."""
 import importlib
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -65,6 +66,35 @@ class PreviewPanelTests(unittest.TestCase):
         self.controller.activate(self.right)
         self.workspace.show_file_preview(self.paths[1])
         wait_for_preview(self.left, self.right)
+
+    def test_list_refresh_reloads_changed_files_in_both_preview_panes(self):
+        from controls import filelist
+
+        paths = [Path(self.temp.name) / f"preview-{index}.txt" for index in range(2)]
+        self.controller.set_count(2)
+        for pane, path in zip((self.left, self.right), paths):
+            path.write_text("original", encoding="utf-8")
+            self.preview.show_file_preview(pane, str(path))
+        wait_for_preview(self.left, self.right)
+        active = self.workspace.active_preview_panel
+
+        with mock.patch.object(self.preview, "show_file_preview", wraps=self.preview.show_file_preview) as show:
+            filelist.refresh_current_list_folder(self.workspace)
+            self.assertFalse(any(call.kwargs.get("force_refresh") for call in show.call_args_list))
+
+        for path in paths:
+            timestamp = path.stat().st_mtime_ns
+            path.write_text("modified", encoding="utf-8")
+            os.utime(path, ns=(timestamp, timestamp + 2_000_000_000))
+        filelist.refresh_current_list_folder(self.workspace)
+        wait_for_preview(self.left, self.right)
+        for pane in (self.left, self.right):
+            self.assertEqual(pane.preview_text.GetValue(), "modified")
+        self.assertIs(self.workspace.active_preview_panel, active)
+
+        with mock.patch.object(self.preview, "show_file_preview", wraps=self.preview.show_file_preview) as show:
+            filelist.refresh_current_list_folder(self.workspace)
+            self.assertFalse(any(call.kwargs.get("force_refresh") for call in show.call_args_list))
 
     def test_enabling_two_panels_keeps_document_left_and_activates_empty_right(self):
         self.workspace.show_file_preview(self.paths[0])

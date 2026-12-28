@@ -152,3 +152,8 @@ Updated the merge dialog: the prompt now appears in red, inline with the status 
 Added program source code files preview
 Implemented: JPEG scans with “Several pages” checked now save every page as filename_1.jpg, filename_2.jpg, etc.
 Added "Mark deletion with color" field to the comparing form.
+Implemented document loading in the external thread.
+
+1.0.16.0
+
+Implemented: file-list refresh now reloads changed files in both preview panes, using modification time and size

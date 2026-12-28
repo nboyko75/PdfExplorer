@@ -869,6 +869,10 @@ def refresh_current_list_folder(owner):
             else:
                 path_box.SetValue(folder)
         owner.load_folder(folder)
+        controller = getattr(owner, "dual_preview", None)
+        panes = controller.panes if controller is not None else [owner]
+        for pane in panes:
+            file_preview.refresh_changed_preview(pane)
     finally:
         owner._syncing_tree_from_path = previous_syncing
 

@@ -2274,6 +2274,29 @@ def on_office_preview_checkbox_toggle(event):
     show_file_preview(owner, current_preview_path)
 
 
+def _preview_file_signature(path):
+    try:
+        stat = os.stat(path)
+        return (_normalize_preview_path(path), stat.st_mtime_ns, stat.st_size)
+    except (OSError, TypeError, ValueError):
+        return None
+
+
+def refresh_changed_preview(owner):
+    """Reload externally changed content without disturbing unchanged previews."""
+    path = getattr(owner, "current_preview_path", None)
+    previous = getattr(owner, "current_preview_file_signature", None)
+    if not path or previous is None or not getattr(owner, "preview_enabled", True):
+        return
+    signature = _preview_file_signature(path)
+    if signature is None or signature == previous:
+        return
+    # Session edits take precedence over the file on disk.
+    if is_pdf_file(path) and has_unsaved_pdf_changes(path):
+        return
+    show_file_preview(owner, path, force_refresh=True)
+
+
 def show_file_preview(owner, path, *, force_refresh=False):
     _ensure_preview_tab_state(owner)
 
@@ -2380,6 +2403,7 @@ def _show_file_preview(owner, path, *, force_refresh=False):
         close_office_preview(owner, save_changes=False)
     owner.current_preview_path = path
     _reset_pdf_view_mode_for_new_file(owner, previous_path, path)
+    owner.current_preview_file_signature = None
     _clear_preview_content_state(owner)
     tab = _get_preview_position_state(owner)
     position = tab.get("preview_position") if tab else None
@@ -2406,6 +2430,7 @@ def _show_file_preview(owner, path, *, force_refresh=False):
     for predicate, handler in PREVIEW_HANDLERS:
         if not predicate(owner, path):
             continue
+        owner.current_preview_file_signature = _preview_file_signature(path)
         try:
             handler(owner, path)
             if getattr(owner, "current_preview_mode", None) in {"text", "single"}:
