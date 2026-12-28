@@ -2276,6 +2276,8 @@ def on_office_preview_checkbox_toggle(event):
 
 def _preview_file_signature(path):
     try:
+        if office_html_preview.is_html_office_document(path):
+            return (_normalize_preview_path(path), *office_html_preview.source_signature(path))
         stat = os.stat(path)
         return (_normalize_preview_path(path), stat.st_mtime_ns, stat.st_size)
     except (OSError, TypeError, ValueError):

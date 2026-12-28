@@ -29,13 +29,24 @@ def is_html_office_document(path):
     return bool(path) and os.path.splitext(path)[1].lower() in HTML_OFFICE_EXTENSIONS
 
 
-def _cache_directory(path):
+def source_signature(path):
+    """Identify saved Office content even when file metadata is preserved."""
     stat = os.stat(path)
+    digest = hashlib.sha256()
+    with open(path, "rb") as source:
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return stat.st_size, stat.st_mtime_ns, digest.hexdigest()
+
+
+def _cache_directory(path):
+    size, mtime_ns, content_digest = source_signature(path)
     identity = "|".join(
         (
             os.path.normcase(os.path.abspath(path)),
-            str(stat.st_size),
-            str(stat.st_mtime_ns),
+            str(size),
+            str(mtime_ns),
+            content_digest,
         )
     )
     if os.path.splitext(path)[1].lower() in EXCEL_EXTENSIONS:

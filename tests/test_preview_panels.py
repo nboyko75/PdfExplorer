@@ -96,6 +96,38 @@ class PreviewPanelTests(unittest.TestCase):
             filelist.refresh_current_list_folder(self.workspace)
             self.assertFalse(any(call.kwargs.get("force_refresh") for call in show.call_args_list))
 
+    def test_list_refresh_reexports_changed_excel_preview(self):
+        from file_operations import office_html_preview
+
+        source = Path(self.temp.name) / "workbook.xlsx"
+        source.write_bytes(b"original")
+        self.left.office_preview_enabled = True
+        browser = mock.Mock()
+
+        def export(path, html):
+            Path(html).write_bytes(Path(path).read_bytes())
+
+        with mock.patch.object(office_html_preview, "_CACHE_ROOT", str(Path(self.temp.name) / "cache")), \
+                mock.patch.object(office_html_preview, "_require_office_com"), \
+                mock.patch.object(office_html_preview, "_export_excel_to_html", side_effect=export) as render, \
+                mock.patch.object(self.preview, "_ensure_html_preview_widget", return_value=browser):
+            self.preview.show_file_preview(self.left, str(source))
+            wait_for_preview(self.left)
+            first_url = browser.LoadURL.call_args.args[0]
+            timestamp = source.stat().st_mtime_ns
+            source.write_bytes(b"modified")
+            # A saved replacement can retain both size and modification time.
+            os.utime(source, ns=(timestamp, timestamp))
+            self.workspace.on_refresh_menu(None)
+            wait_for_preview(self.left)
+            self.assertEqual(render.call_count, 2)
+            self.assertNotEqual(browser.LoadURL.call_args.args[0], first_url)
+            html = office_html_preview.render_to_html(str(source))
+            self.assertEqual(Path(html).read_bytes(), b"modified")
+            self.workspace.on_refresh_menu(None)
+            wait_for_preview(self.left)
+            self.assertEqual(render.call_count, 2)
+
     def test_enabling_two_panels_keeps_document_left_and_activates_empty_right(self):
         self.workspace.show_file_preview(self.paths[0])
         wait_for_preview(self.left, self.right)
