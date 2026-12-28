@@ -1,6 +1,7 @@
 """Local content matching and cell-level Excel merge via owned COM sessions."""
 from contextlib import contextmanager
 from collections import Counter
+from bisect import bisect_right
 from dataclasses import dataclass, field
 from dataclasses import replace
 import gc
@@ -276,20 +277,46 @@ def prepare_structure(base, others, folder):
     for name, sheet in base.sheets.items():
         related = [(index, book.sheets[name]) for index, book in enumerate(others)
                    if name in book.sheets]
+        if not related:
+            continue
         models = [sheet] + [model for _, model in related]
         axes, grids = [], []
-        for index, model in enumerate(models):
+        for model in models:
             rows = list(range(1, max([model.rows] + [r for r, c in model.cells]) + 1))
             cols = list(range(1, max([model.cols] + [c for r, c in model.cells]) + 1))
-            if index:
-                rows = [r for r in rows if r not in model.hidden_rows]
-                cols = [c for c in cols if c not in model.hidden_cols]
+            # Match visible axes on both sides. Keeping hidden destination
+            # axes in the match shifts source headers into those hidden slots.
+            rows = [r for r in rows if r not in model.hidden_rows]
+            cols = [c for c in cols if c not in model.hidden_cols]
             axes.append((rows, cols))
             row_set, col_set = set(rows), set(cols)
             grids.append({pos: cell.key for pos, cell in model.cells.items()
                           if pos[0] in row_set and pos[1] in col_set
                           and not is_empty_display(cell)})
         maps, (rows, cols) = align_grids(grids, axes)
+        # Put the original hidden axes back into the union without importing
+        # hidden source axes. These slots stay in the destination workbook.
+        counts = [rows, cols]
+        for dimension, hidden in enumerate((sheet.hidden_rows, sheet.hidden_cols)):
+            limit = max([sheet.rows if dimension == 0 else sheet.cols]
+                        + [pos[dimension] for pos in sheet.cells])
+            original_map = maps[0][dimension]
+            hidden = {n for n in hidden if 1 <= n <= limit}
+            insertions, previous = [], 0
+            for number in sorted(set(original_map) | hidden):
+                if number in hidden:
+                    insertions.append((number, previous + 1))
+                else:
+                    previous = original_map[number]
+            boundaries = [position for _, position in insertions]
+            for mapping in maps:
+                axis = mapping[dimension]
+                for source, target in axis.items():
+                    axis[source] = target + bisect_right(boundaries, target)
+            for offset, (number, position) in enumerate(insertions):
+                original_map[number] = position + offset
+            counts[dimension] += len(insertions)
+        rows, cols = counts
         added_rows, added_cols = added_axes(maps[0][0], rows), added_axes(maps[0][1], cols)
         if added_rows or added_cols:
             if rows * cols > MAX_CELLS:

@@ -19,6 +19,87 @@ def book(path, values, name='Sheet1'):
 
 
 class MergeTests(unittest.TestCase):
+    def test_structure_preserves_headers_after_hidden_axes(self):
+        cells = {(1, 1): 'title', (2, 1): 'hidden title',
+                 (3, 1): 'name', (3, 2): 'hidden header',
+                 (3, 3): 'quantity', (3, 4): 'total',
+                 (4, 1): 'item', (4, 3): 10, (4, 4): 20}
+        base = book('base', cells)
+        sources = [book('first', cells), book('second', cells)]
+        for b in [base] + sources:
+            s = b.sheets['Sheet1']
+            s.rows, s.cols = 4, 4
+            s.hidden_rows, s.hidden_cols = {2}, {2}
+        sources[0].sheets['Sheet1'].cells[4, 3] = m.Cell(11)
+        with tempfile.TemporaryDirectory() as folder, patch.object(m, 'excel_app') as excel:
+            prepared, aligned = m.prepare_structure(base, sources, folder)
+        excel.assert_not_called()
+        self.assertIs(prepared, base)
+        for b in aligned:
+            self.assertEqual(b.sheets['Sheet1'].cells[3, 3], m.Cell('quantity'))
+            self.assertEqual(b.sheets['Sheet1'].cells[3, 4], m.Cell('total'))
+            self.assertNotIn((2, 1), b.sheets['Sheet1'].cells)
+            self.assertNotIn((3, 2), b.sheets['Sheet1'].cells)
+        conflicts = m.conflicts_for(prepared, aligned, add_structure=True, include_deletions=True)
+        self.assertEqual([(c.row, c.col) for c in conflicts], [(4, 3)])
+
+    def test_structure_ignores_extra_hidden_source_axes(self):
+        base = book('base', {(1, 1): 'header', (2, 1): 'item'})
+        source = book('source', {(1, 1): 'header', (2, 1): 'hidden',
+                                 (3, 1): 'item', (3, 2): 'hidden column'})
+        base.sheets['Sheet1'].rows = 2
+        source.sheets['Sheet1'].rows, source.sheets['Sheet1'].cols = 3, 2
+        source.sheets['Sheet1'].hidden_rows = {2}
+        source.sheets['Sheet1'].hidden_cols = {2}
+        with tempfile.TemporaryDirectory() as folder, patch.object(m, 'excel_app') as excel:
+            prepared, aligned = m.prepare_structure(base, [source], folder)
+        excel.assert_not_called()
+        self.assertEqual(aligned[0].sheets['Sheet1'].cells, base.sheets['Sheet1'].cells)
+        self.assertEqual(m.conflicts_for(prepared, aligned, include_deletions=True), [])
+
+    def test_structure_inserts_visible_axes_without_moving_hidden_headers(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'base.xlsx'
+            path.write_bytes(b'original')
+            base = book(str(path), {(1, 1): 'title', (2, 1): 'hidden row',
+                                   (3, 1): 'name', (3, 2): 'hidden column',
+                                   (3, 3): 'quantity', (3, 4): 'total',
+                                   (4, 1): 'item', (4, 3): 10, (4, 4): 20})
+            base.digest = m.fingerprint(path)
+            model = base.sheets['Sheet1']
+            model.rows = model.cols = 4
+            model.hidden_rows, model.hidden_cols = {2}, {2}
+            source = book('source', {(r + (r >= 4), c + (c >= 4)): v.value
+                                     for (r, c), v in model.cells.items()})
+            source.sheets['Sheet1'].cells.update({(4, 1): m.Cell('new item'),
+                                                 (3, 4): m.Cell('new column')})
+            other = source.sheets['Sheet1']
+            other.rows = other.cols = 5
+            other.hidden_rows, other.hidden_cols = {2}, {2}
+            document = Mock(ReadOnly=False)
+            document.Worksheets.return_value.ProtectContents = False
+            prepared = book('prepared', {(r + (r >= 4), c + (c >= 4)): v.value
+                                        for (r, c), v in model.cells.items()})
+            prepared.sheets['Sheet1'].rows = prepared.sheets['Sheet1'].cols = 5
+            prepared.sheets['Sheet1'].hidden_rows = {2, 4}
+            prepared.sheets['Sheet1'].hidden_cols = {2}
+            @contextmanager
+            def excel():
+                yield object()
+            with patch.object(m, 'excel_app', excel), \
+                    patch.object(m, 'open_book', return_value=document), \
+                    patch.object(m, 'read_book', return_value=prepared):
+                result, aligned = m.prepare_structure(base, [source], folder)
+            sheet = document.Worksheets.return_value
+            sheet.Rows.assert_called_with(4)
+            sheet.Columns.assert_called_with(4)
+            sheet.Rows.return_value.Insert.assert_called_once()
+            sheet.Columns.return_value.Insert.assert_called_once()
+            self.assertIs(result.original, base)
+            self.assertEqual(result.sheets['Sheet1'].hidden_rows, {2})
+            conflicts = m.conflicts_for(result, aligned, add_structure=True, include_deletions=True)
+            self.assertEqual([(c.row, c.col) for c in conflicts], [(3, 4), (4, 1)])
+
     def test_whitespace_only_cell_is_not_a_merge_change(self):
         for whitespace in (' ', '\t\r\n', '\u00a0'):
             with self.subTest(whitespace=repr(whitespace)):
