@@ -788,7 +788,7 @@ class MergeDialog(wx.Dialog):
                 grid.SaveEditControlValue()
                 grid.DisableCellEditControl()
 
-    def on_save(self, event):
+    def on_save(self, event, skip_cells=()):
         self.commit_pending_edits()
         if self.busy or not self.compared or any(c.selected is None for c in self.conflicts):
             self.update_conflicts()
@@ -799,6 +799,28 @@ class MergeDialog(wx.Dialog):
         change_color = self.selected_change_color()
         deletion_color = self.selected_deletion_color()
         def done(result):
+            if isinstance(result, engine.CellSaveErrors):
+                self.saving = False
+                self.cancel_button.Enable()
+                cells = '\n'.join(
+                    tr('merge_save_error_cell', sheet=sheet, cell=column_name(col) + str(row),
+                       row=row, column=column_name(col), number=col, error=error_text(error))
+                    for sheet, row, col, error in result.errors)
+                dialog = wx.MessageDialog(self, tr('merge_save_skip_cells', cells=cells),
+                                          tr('merge_documents'), wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING)
+                dialog.SetYesNoLabels(tr('merge_save_except_cells'), tr('merge_dont_save'))
+                try:
+                    save_remaining = dialog.ShowModal() == wx.ID_YES
+                finally:
+                    dialog.Destroy()
+                if save_remaining:
+                    skipped = set(skip_cells)
+                    skipped.update((sheet, row, col) for sheet, row, col, _ in result.errors)
+                    self.on_save(None, skip_cells=skipped)
+                else:
+                    self.save_failed()
+                    self.status.SetLabel(tr('merge_not_saved'))
+                return
             if self.finish_save():
                 return
             self.show_selected_book()
@@ -806,7 +828,10 @@ class MergeDialog(wx.Dialog):
         def save():
             try:
                 engine.save_merge(self.prepared_base or self.base, self.conflicts, backup_original=backup,
-                                  change_color=change_color, deletion_color=deletion_color)
+                                  change_color=change_color, deletion_color=deletion_color,
+                                  skip_cells=skip_cells)
+            except engine.CellSaveErrors as exc:
+                return exc
             except Exception:
                 wx.CallAfter(self.save_failed)
                 raise

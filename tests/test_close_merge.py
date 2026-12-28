@@ -7,19 +7,23 @@ import sys
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
+from file_operations.excel_merge import CellSaveErrors
+from common.sheet_table import column_name
 
 
 class MergeCloseTests(unittest.TestCase):
     def setUp(self):
         tree = ast.parse((Path(__file__).resolve().parents[1] / 'controls/merge_documents.py').read_text())
         self.wx = SimpleNamespace(
-            YES_NO=1, CANCEL=2, CANCEL_DEFAULT=4, ICON_WARNING=8, OK=16,
+            YES_NO=1, CANCEL=2, CANCEL_DEFAULT=4, ICON_WARNING=8, OK=16, NO_DEFAULT=128,
             ICON_INFORMATION=32, ICON_ERROR=64, ID_YES=1, ID_NO=2, ID_CANCEL=3,
             MessageDialog=Mock(), MessageBox=Mock(),
             CallAfter=lambda callback, *args: callback(*args))
         self.wx.MessageDialog.return_value.ShowModal.return_value = self.wx.ID_CANCEL
         self.engine, self.word_engine = Mock(), Mock()
-        scope = {'wx': self.wx, 'tr': lambda key: key, 'error_text': str,
+        self.engine.CellSaveErrors = CellSaveErrors
+        scope = {'wx': self.wx, 'tr': lambda key, **params: key + (str(params) if params else ''), 'error_text': str,
+                 'column_name': column_name,
                  'engine': self.engine, 'word_merge': self.word_engine,
                  'gridlib': SimpleNamespace(Grid=type('Grid', (), {}))}
         methods = {'on_cancel', 'resume_close', 'close_dialog', 'finish_save',
@@ -110,6 +114,39 @@ class MergeCloseTests(unittest.TestCase):
                 self.assertEqual(dialog.conflicts, [])
                 dialog.show_selected_book.assert_not_called()
                 self.assertEqual(dialog.run_job.call_count, 1)  # Word need not reload before closing.
+
+    def test_cell_errors_offer_save_remaining_with_cell_coordinates(self):
+        error = CellSaveErrors([('2025', 42, 30, RuntimeError('protected cell'))])
+        for answer in (self.wx.ID_YES, self.wx.ID_NO, self.wx.ID_CANCEL):
+            with self.subTest(answer=answer):
+                dialog = self.dialog()
+                dialog.close_after_save = True
+                self.wx.MessageDialog.reset_mock()
+                self.wx.MessageDialog.return_value.ShowModal.return_value = answer
+                self.engine.save_merge.reset_mock(side_effect=True)
+                self.engine.save_merge.side_effect = [error, None]
+                dialog.on_save(None)
+                task, done = dialog.run_job.call_args.args
+                done(task())
+                message = self.wx.MessageDialog.call_args.args[1]
+                for expected in ('2025', 'AD42', '42', 'AD', '30', 'protected cell'):
+                    self.assertIn(expected, message)
+                self.wx.MessageDialog.return_value.SetYesNoLabels.assert_called_once_with(
+                    'merge_save_except_cells', 'merge_dont_save')
+                self.wx.MessageDialog.return_value.Destroy.assert_called_once()
+                if answer == self.wx.ID_YES:
+                    task, done = dialog.run_job.call_args.args
+                    done(task())
+                    self.assertEqual(self.engine.save_merge.call_args.kwargs['skip_cells'], {('2025', 42, 30)})
+                    self.assertTrue(dialog.saved_changes)
+                    dialog.EndModal.assert_called_once()
+                else:
+                    self.assertEqual(dialog.run_job.call_count, 1)
+                    self.assertFalse(dialog.saved_changes)
+                    self.assertFalse(dialog.saving)
+                    self.assertFalse(dialog.close_after_save)
+                    self.assertEqual(dialog.conflicts[0].selected, 1)
+                    dialog.EndModal.assert_not_called()
 
     def test_failed_save_keeps_choices_for_excel_and_word(self):
         self.wx.MessageDialog.return_value.ShowModal.return_value = self.wx.ID_YES

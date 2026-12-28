@@ -432,3 +432,11 @@ TRANSLATIONS.update({
 })
 
 TRANSLATIONS['merge_next_conflict'] = 'Zum nächsten Konflikt'
+
+TRANSLATIONS.update({
+    'merge_save_skip_cells': 'Diese Zellen konnten nicht geändert werden:\n\n{cells}\n\nDie übrigen Änderungen speichern und diese Zellen unverändert lassen?',
+    'merge_save_error_cell': "'{sheet}'!{cell} (Zeile {row}, Spalte {column} / {number}): {error}",
+    'merge_save_except_cells': 'Ohne diese Zellen speichern',
+    'merge_dont_save': 'Nicht speichern',
+    'merge_not_saved': 'Nicht gespeichert. Ihre Auswahl wurde beibehalten.',
+})

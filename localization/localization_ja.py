@@ -421,3 +421,11 @@ TRANSLATIONS.update({
 })
 
 TRANSLATIONS['merge_next_conflict'] = '次の競合へ移動'
+
+TRANSLATIONS.update({
+    'merge_save_skip_cells': '次のセルを変更できませんでした：\n\n{cells}\n\nこれらのセルを変更せず、他の変更を保存しますか？',
+    'merge_save_error_cell': "'{sheet}'!{cell}（行 {row}、列 {column} / {number}）：{error}",
+    'merge_save_except_cells': 'これらのセル以外を保存',
+    'merge_dont_save': '保存しない',
+    'merge_not_saved': '保存していません。選択内容は保持されています。',
+})

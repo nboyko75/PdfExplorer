@@ -421,3 +421,11 @@ TRANSLATIONS.update({
 })
 
 TRANSLATIONS['merge_next_conflict'] = '转到下一个冲突'
+
+TRANSLATIONS.update({
+    'merge_save_skip_cells': '无法更改以下单元格：\n\n{cells}\n\n是否保留这些单元格不变并保存其他更改？',
+    'merge_save_error_cell': "'{sheet}'!{cell}（行 {row}，列 {column} / {number}）：{error}",
+    'merge_save_except_cells': '保存这些单元格以外的更改',
+    'merge_dont_save': '不保存',
+    'merge_not_saved': '未保存。已保留您的选择。',
+})

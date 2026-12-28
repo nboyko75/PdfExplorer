@@ -459,3 +459,11 @@ TRANSLATIONS.update({
 })
 
 TRANSLATIONS['merge_next_conflict'] = 'Перейти до наступного конфлікту'
+
+TRANSLATIONS.update({
+    'merge_save_skip_cells': 'Не вдалося змінити ці клітинки:\n\n{cells}\n\nЗберегти інші зміни, залишивши ці клітинки без змін?',
+    'merge_save_error_cell': "'{sheet}'!{cell} (рядок {row}, стовпець {column} / {number}): {error}",
+    'merge_save_except_cells': 'Зберегти, крім цих клітинок',
+    'merge_dont_save': 'Не зберігати',
+    'merge_not_saved': 'Не збережено. Ваш вибір для об’єднання залишено.',
+})

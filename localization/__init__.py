@@ -3,6 +3,11 @@ import os
 from typing import Dict
 
 DEFAULT_TRANSLATIONS: Dict[str, str] = {
+    'merge_save_skip_cells': 'These cells could not be changed:\n\n{cells}\n\nSave the other changes and leave these cells unchanged?',
+    'merge_save_error_cell': "'{sheet}'!{cell} (row {row}, column {column} / {number}): {error}",
+    'merge_save_except_cells': 'Save except for these cells',
+    'merge_dont_save': "Don't save",
+    'merge_not_saved': 'Not saved. Your merge choices have been kept.',
     'merge_unresolved_cells': 'Resolve these cells by choosing a value or keeping the original before saving:\n{cells}',
     "context_run_as_administrator": "Run as administrator",
     'merge_add_structure': "Add new rows / columns from merged files",

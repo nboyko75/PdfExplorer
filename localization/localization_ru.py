@@ -432,3 +432,11 @@ TRANSLATIONS.update({
 })
 
 TRANSLATIONS['merge_next_conflict'] = 'Перейти к следующему конфликту'
+
+TRANSLATIONS.update({
+    'merge_save_skip_cells': 'Не удалось изменить эти ячейки:\n\n{cells}\n\nСохранить остальные изменения, оставив эти ячейки без изменений?',
+    'merge_save_error_cell': "'{sheet}'!{cell} (строка {row}, столбец {column} / {number}): {error}",
+    'merge_save_except_cells': 'Сохранить, кроме этих ячеек',
+    'merge_dont_save': 'Не сохранять',
+    'merge_not_saved': 'Не сохранено. Ваш выбор для объединения оставлен.',
+})

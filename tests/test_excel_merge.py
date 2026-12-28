@@ -718,6 +718,57 @@ class MergeTests(unittest.TestCase):
                     self.assertEqual(base.sheets['s'].cells[1,1].value, 'new')
                 self.assertEqual(document.Close.call_count, 1 if fail else 2)
 
+    def test_cell_errors_are_collected_and_skipped_only_after_confirmation(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'original.xlsx'
+            path.write_bytes(b'original')
+            originals = {(42, col): m.Cell('old') for col in range(1, 5)}
+            base = m.Book(str(path), m.fingerprint(path), {'2025': m.Sheet(originals.copy())})
+            conflicts = [m.Conflict('2025', 42, col, [m.Cell('old'), m.Cell('new')], [], 1)
+                         for col in range(1, 5)]
+            opened_cells = []
+            documents = []
+
+            def opened(app, temporary, readonly=True):
+                if readonly:
+                    return documents[-1]
+                cells = {col: Mock(HasArray=False, MergeCells=False, Value2='old') for col in range(1, 5)}
+                cells[2].HasArray = True
+                cells[3].MergeCells = True
+                cells[3].MergeArea.Row = 42
+                cells[3].MergeArea.Column = 2
+                sheet = Mock(ProtectContents=False)
+                sheet.Cells.side_effect = lambda row, col: cells[col]
+                document = Mock(ReadOnly=False)
+                document.Worksheets.return_value = sheet
+                document.Save.side_effect = lambda: Path(temporary).write_bytes(b'merged')
+                opened_cells.append(cells)
+                documents.append(document)
+                return document
+
+            @contextmanager
+            def excel():
+                yield object()
+
+            with patch.object(m, 'excel_app', excel), patch.object(m, 'open_book', opened):
+                with self.assertRaises(m.CellSaveErrors) as caught:
+                    m.save_merge(base, conflicts)
+                coordinates = {(sheet, row, col) for sheet, row, col, _ in caught.exception.errors}
+                self.assertEqual(coordinates, {('2025', 42, 2), ('2025', 42, 3)})
+                documents[0].Save.assert_not_called()
+                self.assertEqual(path.read_bytes(), b'original')
+                self.assertEqual(base.sheets['2025'].cells, originals)
+                self.assertFalse(list(Path(folder).glob('*.merge-backup.*')))
+                self.assertFalse(list(Path(folder).glob('DocExplorer_merge_*')))
+
+                m.save_merge(base, conflicts, skip_cells=coordinates)
+            self.assertEqual(path.read_bytes(), b'merged')
+            self.assertEqual(path.with_name('original.merge-backup.xlsx').read_bytes(), b'original')
+            for col in range(1, 5):
+                expected = 'old' if col in (2, 3) else 'new'
+                self.assertEqual(opened_cells[-1][col].Value2, expected)
+                self.assertEqual(base.sheets['2025'].cells[42, col].value, expected)
+
     def test_save_colors_changed_cell_fill_and_preserves_fonts(self):
         for color in (None, (255, 255, 0), (18, 52, 86), (0, 0, 0)):
             with self.subTest(color=color), tempfile.TemporaryDirectory() as folder:
@@ -940,7 +991,7 @@ class MergeTests(unittest.TestCase):
         done = next(n for n in method.body if isinstance(n, ast.FunctionDef) and n.name == 'done')
         dialog = Mock()
         dialog.close_after_save = False
-        scope = {'self': dialog, 'tr': lambda key: key}
+        scope = {'self': dialog, 'tr': lambda key: key, 'engine': m}
         finish_save = next(n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == 'finish_save')
         exec(compile(ast.Module(body=[done, finish_save], type_ignores=[]), 'save_done', 'exec'), scope)
         dialog.finish_save.side_effect = lambda: scope['finish_save'](dialog)

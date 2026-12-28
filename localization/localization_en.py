@@ -345,3 +345,11 @@ TRANSLATIONS.update({
 })
 
 TRANSLATIONS['merge_next_conflict'] = 'Go to the next conflict'
+
+TRANSLATIONS.update({
+    'merge_save_skip_cells': 'These cells could not be changed:\n\n{cells}\n\nSave the other changes and leave these cells unchanged?',
+    'merge_save_error_cell': "'{sheet}'!{cell} (row {row}, column {column} / {number}): {error}",
+    'merge_save_except_cells': 'Save except for these cells',
+    'merge_dont_save': "Don't save",
+    'merge_not_saved': 'Not saved. Your merge choices have been kept.',
+})

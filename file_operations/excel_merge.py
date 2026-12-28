@@ -26,6 +26,14 @@ class MergeError(Exception):
         super().__init__(key)
 
 
+class CellSaveErrors(Exception):
+    """Cell edits rejected on the temporary copy; the original is untouched."""
+
+    def __init__(self, errors):
+        self.errors = errors  # (sheet, row, column, exception)
+        super().__init__('Some cells could not be saved')
+
+
 def is_excel(path):
     return bool(path and os.path.isfile(path) and os.path.splitext(path)[1].lower() in EXTENSIONS
                 and not os.path.basename(path).startswith('~$'))
@@ -751,7 +759,8 @@ def search_books(path, base=None, cache=None, progress=None):
     return base, sorted(matches, key=lambda item: (-item[1], item[0].path.casefold())), skipped
 
 
-def save_merge(base, conflicts, backup_original=True, change_color=None, deletion_color=None):
+def save_merge(base, conflicts, backup_original=True, change_color=None, deletion_color=None,
+               skip_cells=()):
     if any(c.selected is None for c in conflicts):
         raise MergeError('merge_unresolved')
     if fingerprint(base.path) != base.digest:
@@ -759,7 +768,9 @@ def save_merge(base, conflicts, backup_original=True, change_color=None, deletio
     target = base.original or base
     if fingerprint(target.path) != target.digest:
         raise MergeError('merge_changed', path=target.path)
-    changes = [c for c in conflicts if c.selected != 0]
+    skipped = set(skip_cells)
+    changes = [c for c in conflicts if c.selected != 0
+               and (c.sheet, c.row, c.col) not in skipped]
     if not changes and base.original is None:
         return
     # Edit a sibling copy; replace the original only after a successful Excel save.
@@ -775,47 +786,55 @@ def save_merge(base, conflicts, backup_original=True, change_color=None, deletio
             try:
                 if document.ReadOnly:
                     raise MergeError('merge_readonly')
+                errors = []
                 for conflict in changes:
-                    sheet = document.Worksheets(conflict.sheet)
-                    cell = sheet.Cells(conflict.row, conflict.col)
-                    if sheet.ProtectContents or cell.HasArray:
-                        raise MergeError('merge_protected', sheet=conflict.sheet)
-                    if cell.MergeCells:
-                        area = cell.MergeArea
-                        if int(area.Row) != conflict.row or int(area.Column) != conflict.col:
+                    try:
+                        sheet = document.Worksheets(conflict.sheet)
+                        cell = sheet.Cells(conflict.row, conflict.col)
+                        if sheet.ProtectContents or cell.HasArray:
                             raise MergeError('merge_protected', sheet=conflict.sheet)
-                    value = conflict.values[conflict.selected]
-                    deleted = not value.formula and value.value in (None, '')
-                    if deleted and deletion_color is not None:
-                        value = conflict.values[0]
-                    saved = coerce_numeric_string(value.value) if not value.formula else value.value
-                    if value.formula:
-                        # Do not introduce implicit external links from another workbook.
-                        if re.search(r'\[[^\]]+\][^!]*!', str(value.value)):
-                            raise MergeError('merge_external_formula', sheet=conflict.sheet)
-                        cell.Formula = value.value
-                    elif isinstance(saved, (int, float)) and not isinstance(saved, bool):
-                        # Text-formatted targets must accept a numeric value,
-                        # independent of the localized label in the merge UI.
-                        if cell.NumberFormat == '@':
-                            cell.NumberFormat = 'General'
-                        cell.Value2 = saved
-                    elif isinstance(saved, str):
-                        # Preserve identifiers and literal text, including '='.
-                        old_format = cell.NumberFormat
-                        try:
-                            cell.NumberFormat = '@'
+                        if cell.MergeCells:
+                            area = cell.MergeArea
+                            if int(area.Row) != conflict.row or int(area.Column) != conflict.col:
+                                raise MergeError('merge_protected', sheet=conflict.sheet)
+                        value = conflict.values[conflict.selected]
+                        deleted = not value.formula and value.value in (None, '')
+                        if deleted and deletion_color is not None:
+                            value = conflict.values[0]
+                        saved = coerce_numeric_string(value.value) if not value.formula else value.value
+                        if value.formula:
+                            # Do not introduce implicit external links from another workbook.
+                            if re.search(r'\[[^\]]+\][^!]*!', str(value.value)):
+                                raise MergeError('merge_external_formula', sheet=conflict.sheet)
+                            cell.Formula = value.value
+                        elif isinstance(saved, (int, float)) and not isinstance(saved, bool):
+                            # Text-formatted targets must accept a numeric value,
+                            # independent of the localized label in the merge UI.
+                            if cell.NumberFormat == '@':
+                                cell.NumberFormat = 'General'
                             cell.Value2 = saved
-                        finally:
-                            cell.NumberFormat = old_format
-                    else:
-                        cell.Value2 = saved
-                    color = deletion_color if deleted else change_color
-                    if color is not None:
-                        red, green, blue = color
-                        cell.Interior.Pattern = 1
-                        cell.Interior.Color = red | (green << 8) | (blue << 16)
-                    persisted[conflict.sheet, conflict.row, conflict.col] = (cell.Formula if value.formula else saved)
+                        elif isinstance(saved, str):
+                            # Preserve identifiers and literal text, including '='.
+                            old_format = cell.NumberFormat
+                            try:
+                                cell.NumberFormat = '@'
+                                cell.Value2 = saved
+                            finally:
+                                cell.NumberFormat = old_format
+                        else:
+                            cell.Value2 = saved
+                        color = deletion_color if deleted else change_color
+                        if color is not None:
+                            red, green, blue = color
+                            cell.Interior.Pattern = 1
+                            cell.Interior.Color = red | (green << 8) | (blue << 16)
+                        persisted[conflict.sheet, conflict.row, conflict.col] = (cell.Formula if value.formula else saved)
+                    except Exception as exc:
+                        errors.append((conflict.sheet, conflict.row, conflict.col, exc))
+                if errors:
+                    # Discard all edits on this copy. An approved retry starts
+                    # from the source again, so partially written cells stay intact.
+                    raise CellSaveErrors(errors)
                 document.Save()
             finally:
                 cell = sheet = None
