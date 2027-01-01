@@ -157,3 +157,4 @@ Implemented document loading in the external thread.
 1.0.16.0
 
 Implemented: file-list refresh now reloads changed files in both preview panes, using modification time and size.
+Save now triggers Save directly. A narrow ▼ button opens the Save / Save As menu.
