@@ -878,6 +878,9 @@ def build_file_preview_pane(owner, file_splitter, *, split=True, toolbar_parent=
     export_art_id = getattr(wx, "ART_FILE_SAVE_AS", wx.ART_FILE_SAVE)
     owner.preview_export_pages_btn = image_utils.create_bitmap_button(toolbar_panel, export_art_id, tr("preview_export_pages_button"), icon_size=preview_icon_size, button_size=preview_button_size)
     owner.preview_save_btn = image_utils.create_bitmap_button2(toolbar_panel, icon_manager, "save", tr("preview_save_button"), icon_size=preview_icon_size, button_size=preview_button_size)
+    owner.preview_save_menu_btn = wx.Button(toolbar_panel, label="\u25bc", size=(16, preview_button_size[1]), style=wx.BU_EXACTFIT)
+    owner.preview_save_menu_btn.SetToolTip(tr("preview_save_button") + " / " + tr("preview_save_as_button"))
+    owner.preview_save_menu_btn.SetName(tr("preview_save_button") + " / " + tr("preview_save_as_button"))
     owner.preview_cancel_btn = image_utils.create_bitmap_button2(toolbar_panel, icon_manager, "cancel", tr("preview_cancel_button"), icon_size=preview_icon_size, button_size=preview_button_size)
     owner.preview_zoom_out_btn = image_utils.create_bitmap_button(toolbar_panel, wx.ART_MINUS, tr("preview_zoom_out_button"), icon_size=preview_icon_size, button_size=preview_button_size)
     owner.preview_zoom_in_btn = image_utils.create_bitmap_button(toolbar_panel, wx.ART_PLUS, tr("preview_zoom_in_button"), icon_size=preview_icon_size, button_size=preview_button_size)
@@ -891,7 +894,8 @@ def build_file_preview_pane(owner, file_splitter, *, split=True, toolbar_parent=
 
     owner.preview_toolbar.Add(owner.preview_import_from_file_btn, 0, wx.RIGHT, 3)
     owner.preview_toolbar.Add(owner.preview_export_pages_btn, 0, wx.RIGHT, 3)
-    owner.preview_toolbar.Add(owner.preview_save_btn, 0, wx.RIGHT, 3)
+    owner.preview_toolbar.Add(owner.preview_save_btn, 0)
+    owner.preview_toolbar.Add(owner.preview_save_menu_btn, 0, wx.RIGHT, 3)
     owner.preview_toolbar.Add(owner.preview_cancel_btn, 0, wx.RIGHT, 10)
     owner.preview_toolbar.Add(owner.preview_zoom_out_btn, 0, wx.RIGHT, 3)
     owner.preview_toolbar.Add(owner.preview_zoom_in_btn, 0, wx.RIGHT, 3)
@@ -931,6 +935,7 @@ def build_file_preview_pane(owner, file_splitter, *, split=True, toolbar_parent=
     owner.preview_toolbar_panel.SetSizer(toolbar_sizer)
 
     owner.preview_save_btn.Enable(False)
+    owner.preview_save_menu_btn.Enable(False)
     owner.preview_cancel_btn.Enable(False)
     owner.preview_rotate_menu_btn.Enable(False)
     owner.preview_import_from_file_btn.Enable(False)
@@ -1001,7 +1006,8 @@ def bind_preview_events(owner):
     owner.office_preview_checkbox.Bind(wx.EVT_CHECKBOX, on_office_preview_checkbox_toggle)
     owner.preview_import_from_file_btn.Bind(wx.EVT_BUTTON, on_preview_import_menu)
     owner.preview_export_pages_btn.Bind(wx.EVT_BUTTON, on_preview_export_pages)
-    owner.preview_save_btn.Bind(wx.EVT_BUTTON, on_preview_save_menu)
+    owner.preview_save_btn.Bind(wx.EVT_BUTTON, on_preview_save)
+    owner.preview_save_menu_btn.Bind(wx.EVT_BUTTON, on_preview_save_menu)
     owner.preview_cancel_btn.Bind(wx.EVT_BUTTON, on_preview_cancel)
     owner.preview_zoom_in_btn.Bind(wx.EVT_BUTTON, on_preview_zoom_in)
     owner.preview_zoom_out_btn.Bind(wx.EVT_BUTTON, on_preview_zoom_out)
@@ -1206,6 +1212,9 @@ def update_load_all_btn_state(owner):
 
 def update_pdf_save_button_state(owner):
     is_office_preview = bool(getattr(owner, "current_preview_path", None) and is_office_preview_allowed(owner, owner.current_preview_path))
+    save_menu_btn = getattr(owner, "preview_save_menu_btn", None)
+    if save_menu_btn is not None:
+        save_menu_btn.Enable(is_pdf_file(owner.current_preview_path) and not is_office_preview)
     if is_office_preview:
         owner.preview_save_btn.Enable(False)
         owner.preview_cancel_btn.Enable(False)
@@ -1239,6 +1248,7 @@ def update_preview_toolbar_visibility(owner, is_pdf=False, is_image=False):
     if is_office:
         for attr_name in (
             "preview_save_btn",
+            "preview_save_menu_btn",
             "preview_cancel_btn",
             "preview_rotate_menu_btn",
             "preview_optimize_btn",
@@ -1263,6 +1273,9 @@ def update_preview_toolbar_visibility(owner, is_pdf=False, is_image=False):
         return
 
     owner.preview_save_btn.Show(show_pdf_only)
+    save_menu_btn = getattr(owner, "preview_save_menu_btn", None)
+    if save_menu_btn is not None:
+        save_menu_btn.Show(show_pdf_only)
     owner.preview_cancel_btn.Show(show_pdf_only)
     owner.preview_rotate_menu_btn.Show(show_pdf_or_image)
     owner.preview_optimize_btn.Show(show_pdf_only)
@@ -1505,8 +1518,8 @@ def on_preview_save_menu(event):
 
     menu = wx.Menu()
     build_save_menu(owner, menu)
-    anchor = (0, owner.preview_save_btn.GetSize().GetHeight())
-    owner.preview_save_btn.PopupMenu(menu, anchor)
+    anchor = (0, owner.preview_save_menu_btn.GetSize().GetHeight())
+    owner.preview_save_menu_btn.PopupMenu(menu, anchor)
     menu.Destroy()
 
 
